@@ -97,7 +97,7 @@ const apply = (
 ): EditSelection => {
   const clamped = index.clamp(target);
   if (extend) return selectionOf(selection.anchor, clamped, affinity);
-  if ((clamped as number) === (selection.focus as number)) return selection;
+  if (isCollapsed(selection) && clamped === selection.focus) return selection;
   return caretSelection(clamped, affinity);
 };
 
@@ -127,13 +127,12 @@ export const moveCharacter = (
 
 export const moveWord = (
   index: PositionIndex,
-  selection: EditSelection,
+  from: EditSelection,
   direction: 'left' | 'right',
   options: MoveOptions = {},
 ): EditSelection => {
   const extend = options.extend ?? false;
-  const collapsed = prepare(selection, direction, extend);
-  if (collapsed !== undefined) return collapsed;
+  const selection = prepare(from, direction, extend) ?? from;
   const affinity: TextAffinity = direction === 'left' ? 'upstream' : 'downstream';
   const target = wordTarget(index, selection.focus, direction === 'right' ? 1 : -1);
   return apply(index, selection, target, affinity, extend);
@@ -141,12 +140,11 @@ export const moveWord = (
 
 export const moveLineStart = (
   index: PositionIndex,
-  selection: EditSelection,
+  from: EditSelection,
   options: MoveOptions = {},
 ): EditSelection => {
   const extend = options.extend ?? false;
-  const collapsed = prepare(selection, 'left', extend);
-  if (collapsed !== undefined) return collapsed;
+  const selection = prepare(from, 'left', extend) ?? from;
   const line = index.lineAt(selection.focus, selection.affinity);
   const target = line === undefined ? storyStart(index, selection.focus) : line.start;
   return apply(index, selection, target, 'downstream', extend);
@@ -154,12 +152,11 @@ export const moveLineStart = (
 
 export const moveLineEnd = (
   index: PositionIndex,
-  selection: EditSelection,
+  from: EditSelection,
   options: MoveOptions = {},
 ): EditSelection => {
   const extend = options.extend ?? false;
-  const collapsed = prepare(selection, 'right', extend);
-  if (collapsed !== undefined) return collapsed;
+  const selection = prepare(from, 'right', extend) ?? from;
   const line = index.lineAt(selection.focus, selection.affinity);
   const target = line === undefined ? storyEnd(index, selection.focus) : line.end;
   return apply(index, selection, target, 'upstream', extend);
@@ -167,13 +164,12 @@ export const moveLineEnd = (
 
 export const moveUp = (
   index: PositionIndex,
-  selection: EditSelection,
+  from: EditSelection,
   options: MoveOptions = {},
   goalX?: Mp,
 ): VerticalMoveResult => {
   const extend = options.extend ?? false;
-  const collapsed = prepare(selection, 'up', extend);
-  if (collapsed !== undefined) return { selection: collapsed, goalX };
+  const selection = prepare(from, 'up', extend) ?? from;
   const moved = upFrom(index, selection.focus, selection.affinity, goalX);
   if (moved === undefined) {
     const line = index.lineAt(selection.focus, selection.affinity);
@@ -185,13 +181,12 @@ export const moveUp = (
 
 export const moveDown = (
   index: PositionIndex,
-  selection: EditSelection,
+  from: EditSelection,
   options: MoveOptions = {},
   goalX?: Mp,
 ): VerticalMoveResult => {
   const extend = options.extend ?? false;
-  const collapsed = prepare(selection, 'down', extend);
-  if (collapsed !== undefined) return { selection: collapsed, goalX };
+  const selection = prepare(from, 'down', extend) ?? from;
   const moved = downFrom(index, selection.focus, selection.affinity, goalX);
   if (moved === undefined) {
     const line = index.lineAt(selection.focus, selection.affinity);

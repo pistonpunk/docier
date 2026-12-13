@@ -1,54 +1,31 @@
-import type { ClipboardDataLike, ClipboardDegradation, ClipboardPayload } from './types.js';
-import {
-  DOCX_MIME,
-  FRAGMENT_MIME,
-  HTML_MIME,
-  PLAIN_MIME,
-  RTF_MIME,
-  emptyPayload,
-} from './types.js';
-import { decodeFragment, encodeFragment } from './fragment.js';
+import type { ImageFileLike } from '../image-file.js';
+import type { Slice } from './slice.js';
+import { decodeSlice, encodeSlice } from './slice.js';
 
-export interface ClipboardBuffer {
-  remember(payload: ClipboardPayload): void;
-  recalled(): ClipboardPayload | undefined;
-  rememberMove(id: number | undefined): void;
-  moveId(): number | undefined;
-  clear(): void;
-  readonly hasContent: boolean;
+export const SLICE_MIME = 'application/x-docier-slice+json';
+export const HTML_MIME = 'text/html';
+export const PLAIN_MIME = 'text/plain';
+
+export interface ClipboardDataLike {
+  getData(type: string): string;
+  setData(type: string, value: string): boolean | void;
+  readonly types?: ArrayLike<string> | undefined;
+  readonly files?: ArrayLike<unknown> | undefined;
 }
 
-export const createClipboardBuffer = (): ClipboardBuffer => {
-  let stored: ClipboardPayload | undefined;
-  let move: number | undefined;
-  return {
-    remember: (payload) => {
-      stored = payload;
-    },
-    recalled: () => stored,
-    // the id that ties a cut to the paste that completes the move
-    rememberMove: (id) => {
-      move = id;
-    },
-    moveId: () => move,
-    clear: () => {
-      stored = undefined;
-      move = undefined;
-    },
-    get hasContent(): boolean {
-      return stored !== undefined;
-    },
-  };
-};
+export interface Clip {
+  readonly slice?: Slice | undefined;
+  readonly html?: string | undefined;
+  readonly text?: string | undefined;
+}
 
-const degrade = (
-  list: ClipboardDegradation[],
-  reason: string,
-  detail: string | undefined,
-): void => {
-  if (list.some((entry) => entry.reason === reason && entry.detail === detail)) return;
-  list.push(detail === undefined ? { reason } : { reason, detail });
-};
+export interface ClipboardBuffer {
+  clip: Clip | undefined;
+}
+
+export const createClipboardBuffer = (): ClipboardBuffer => ({ clip: undefined });
+
+const present = (value: string): string | undefined => (value === '' ? undefined : value);
 
 const readType = (data: ClipboardDataLike, type: string): string => {
   try {
@@ -58,92 +35,91 @@ const readType = (data: ClipboardDataLike, type: string): string => {
   }
 };
 
-const typesOf = (data: ClipboardDataLike): readonly string[] => {
-  const declared = data.types;
-  if (declared === undefined) return [];
-  const out: string[] = [];
-  for (let at = 0; at < declared.length; at += 1) {
-    const value = declared[at];
-    if (typeof value === 'string') out.push(value);
-  }
-  return out;
-};
+export const isEmptyClip = (clip: Clip | undefined): boolean =>
+  clip === undefined ||
+  (clip.slice === undefined && clip.html === undefined && clip.text === undefined);
 
-export interface ClipboardRead {
-  readonly payload: ClipboardPayload;
-  readonly degraded: readonly ClipboardDegradation[];
-}
-
-export const readFromData = (data: ClipboardDataLike | undefined): ClipboardRead => {
-  if (data === undefined) return { payload: emptyPayload(), degraded: [] };
-  const degraded: ClipboardDegradation[] = [];
-  const types = typesOf(data);
-  const fragmentText = readType(data, FRAGMENT_MIME);
-  const fragment = fragmentText === '' ? undefined : decodeFragment(fragmentText);
-  if (fragmentText !== '' && fragment === undefined) {
-    degrade(degraded, 'fragment-rejected', 'malformed');
-  }
-  const html = readType(data, HTML_MIME);
-  const plain = readType(data, PLAIN_MIME);
-  if (types.includes(DOCX_MIME)) degrade(degraded, 'flavour-unsupported', 'docx');
-  if (types.includes(RTF_MIME)) degrade(degraded, 'flavour-unsupported', 'rtf');
-  const files = data.files;
-  if (files !== undefined && files.length > 0 && html === '' && plain === '') {
-    degrade(degraded, 'file-dropped', String(files.length));
-  }
-  const payload: ClipboardPayload = {
-    fragment,
-    html: html === '' ? undefined : html,
-    plain: plain === '' ? undefined : plain,
-    degraded: [...degraded, ...(fragment?.degraded ?? [])],
+export const readClip = (data: ClipboardDataLike): Clip => {
+  const encoded = readType(data, SLICE_MIME);
+  return {
+    slice: encoded === '' ? undefined : decodeSlice(encoded),
+    html: present(readType(data, HTML_MIME)),
+    text: present(readType(data, PLAIN_MIME)),
   };
-  return { payload, degraded };
 };
 
-export const writeToData = (
-  data: ClipboardDataLike | undefined,
-  payload: ClipboardPayload,
-): readonly ClipboardDegradation[] => {
-  if (data === undefined) return [{ reason: 'clipboard-unavailable' }];
-  const degraded: ClipboardDegradation[] = [];
+export const writeClip = (data: ClipboardDataLike, clip: Clip): void => {
   const write = (type: string, value: string | undefined): void => {
-    if (value === undefined || value === '') return;
+    if (value === undefined) return;
     try {
       data.setData(type, value);
     } catch {
-      degrade(degraded, 'clipboard-write-failed', type);
+      return;
     }
   };
-  write(PLAIN_MIME, payload.plain);
-  write(HTML_MIME, payload.html);
-  write(FRAGMENT_MIME, payload.fragment === undefined ? undefined : encodeFragment(payload.fragment));
-  return degraded;
+  write(PLAIN_MIME, clip.text ?? '');
+  write(HTML_MIME, clip.html);
+  write(SLICE_MIME, clip.slice === undefined ? undefined : encodeSlice(clip.slice));
 };
 
-interface NavigatorClipboard {
-  readText(): Promise<string>;
-  writeText(value: string): Promise<void>;
+const systemClipboard = (): Clipboard | undefined =>
+  (globalThis.navigator as { clipboard?: Clipboard } | undefined)?.clipboard;
+
+export const writeSystemClip = async (clip: Clip): Promise<void> => {
+  const clipboard = systemClipboard();
+  if (clipboard === undefined) return;
+  const text = clip.text ?? '';
+  if (clip.html !== undefined && typeof ClipboardItem === 'function' && typeof clipboard.write === 'function') {
+    try {
+      await clipboard.write([
+        new ClipboardItem({
+          [HTML_MIME]: new Blob([clip.html], { type: HTML_MIME }),
+          [PLAIN_MIME]: new Blob([text], { type: PLAIN_MIME }),
+        }),
+      ]);
+      return;
+    } catch {
+      await Promise.resolve();
+    }
+  }
+  if (typeof clipboard.writeText === 'function') await clipboard.writeText(text).catch(() => undefined);
+};
+
+export interface SystemClip {
+  readonly clip: Clip;
+  readonly image: ImageFileLike | undefined;
 }
 
-const navigatorClipboard = (): NavigatorClipboard | undefined => {
-  const clipboard = (globalThis.navigator as { clipboard?: NavigatorClipboard } | undefined)
-    ?.clipboard;
-  if (clipboard === undefined) return undefined;
-  if (typeof clipboard.readText !== 'function' || typeof clipboard.writeText !== 'function') {
-    return undefined;
-  }
-  return clipboard;
+export const canReadSystem = (): boolean => {
+  const clipboard = systemClipboard();
+  return typeof clipboard?.read === 'function' || typeof clipboard?.readText === 'function';
 };
 
-export const writeSystemClipboardText = async (
-  value: string,
-): Promise<readonly ClipboardDegradation[]> => {
-  const clipboard = navigatorClipboard();
-  if (clipboard === undefined) return [{ reason: 'clipboard-unavailable' }];
+export const readSystemClip = async (): Promise<SystemClip | undefined> => {
+  const clipboard = systemClipboard();
+  if (clipboard === undefined) return undefined;
   try {
-    await clipboard.writeText(value);
-    return [];
+    if (typeof clipboard.read !== 'function') {
+      return { clip: { text: present(await clipboard.readText()) }, image: undefined };
+    }
+    const items = await clipboard.read();
+    const textOf = async (type: string): Promise<string | undefined> => {
+      const item = items.find((entry) => entry.types.includes(type));
+      return item === undefined ? undefined : present(await (await item.getType(type)).text());
+    };
+    const html = await textOf(HTML_MIME);
+    const text = await textOf(PLAIN_MIME);
+    const pictured = items.find((item) => item.types.includes('image/png'));
+    const image =
+      html !== undefined || pictured === undefined ? undefined : await pictured.getType('image/png');
+    return {
+      clip: { html, text },
+      image:
+        image === undefined
+          ? undefined
+          : { type: image.type, name: 'picture.png', arrayBuffer: () => image.arrayBuffer() },
+    };
   } catch {
-    return [{ reason: 'clipboard-write-failed', detail: PLAIN_MIME }];
+    return undefined;
   }
 };

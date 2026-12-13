@@ -31,14 +31,15 @@ import { attachInput } from '../edit/input.js';
 import type { InputHandle, InputHost } from '../edit/input.js';
 import { installAreaCommands } from '../edit/areas/index.js';
 import type { DocumentAreaHost } from '../edit/areas/index.js';
-import { escapeHtml, generatorMeta, htmlOfNode } from '../edit/clipboard/index.js';
-import { DOCX_MIME } from '../edit/clipboard/types.js';
+import {
+  blocksHtml,
+  createClipboardBuffer,
+  escapeHtml,
+  installClipboardCommands,
+} from '../edit/clipboard/index.js';
+import type { ClipboardCommandHost } from '../edit/clipboard/index.js';
+import { dataUrlOf } from '../edit/clipboard/export.js';
 import { beginPrint } from '../render/index.js';
-import { installClipboardCommands } from '../edit/clipboard/commands.js';
-import type { ClipboardCommandHost } from '../edit/clipboard/commands.js';
-import { createClipboardBuffer } from '../edit/clipboard/transfer.js';
-import { DEFAULT_HTML_POLICY } from '../edit/clipboard/types.js';
-import type { ClipboardDegradation, ClipboardFlavour } from '../edit/clipboard/types.js';
 import { CancelledChangeError, createCommandRegistry } from './commands.js';
 import type {
   CommandEnvironment,
@@ -130,6 +131,7 @@ interface TransactionState {
   readonly rollbackHooks: (() => void)[];
 }
 
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const INSERT_TEXT = 'docier.command.edit.insertText';
 
 const COALESCING_COMMANDS: readonly string[] = [
@@ -332,18 +334,6 @@ export const createEditor = (
   });
 
   const clipboardBuffer = createClipboardBuffer();
-
-  const announceDegraded = (entries: readonly ClipboardDegradation[]): void => {
-    if (entries.length === 0) return;
-    bus.bus.emit('docier:clipboard:degraded', {
-      ...envelope(),
-      entries: entries.map((entry) =>
-        entry.detail === undefined
-          ? { reason: entry.reason }
-          : { reason: entry.reason, detail: entry.detail },
-      ),
-    });
-  };
 
   const root = owner.createElement('div');
   root.className = 'docier-editor';
@@ -553,13 +543,25 @@ export const createEditor = (
   const htmlExportOf = (): string => {
     const active = model;
     if (active === undefined) return '';
-    const parts: string[] = [];
-    for (const block of active.body().blocks()) {
-      parts.push(htmlOfNode(block.element));
-    }
-    return `<!doctype html><html><head><meta charset="utf-8">${generatorMeta()}<title>${escapeHtml(
+    const pkg = active.package;
+    const related = new Map(
+      pkg.getRelationships(pkg.mainDocumentPartName).map((entry) => [entry.id, entry]),
+    );
+    const body = blocksHtml(
+      {
+        model: active,
+        linkOf: (id) => related.get(id)?.target,
+        pictureOf: (id) => {
+          const part = pkg.getPart(related.get(id)?.resolvedTarget ?? '');
+          if (part === undefined) return undefined;
+          return dataUrlOf(pkg.contentTypes.getContentType(part.name) ?? 'image/png', part.toBytes());
+        },
+      },
+      active.body().blocks().map((block) => block.element),
+    );
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(
       fileName('html'),
-    )}</title></head><body>${parts.join('')}</body></html>`;
+    )}</title></head><body>${body}</body></html>`;
   };
 
   const documentIo = {
@@ -598,29 +600,12 @@ export const createEditor = (
   const host: ClipboardCommandHost & DocumentAreaHost = {
     io: documentIo,
     buffer: clipboardBuffer,
-    htmlPolicy: DEFAULT_HTML_POLICY,
-    get documentId(): string {
-      return settings.document.docId;
-    },
     get tokenizationEnabled(): boolean {
       return settings.tokenization.enabled;
     },
-    announceCopied: (
-      flavours: readonly ClipboardFlavour[],
-      degraded: readonly ClipboardDegradation[],
-    ): void => {
-      bus.bus.emit('docier:clipboard:copied', {
-        ...envelope(),
-        flavours: [...flavours],
-        degraded: degraded.map((entry) =>
-          entry.detail === undefined
-            ? { reason: entry.reason }
-            : { reason: entry.reason, detail: entry.detail },
-        ),
-      });
-      announceDegraded(degraded);
+    announceCopied: (flavours): void => {
+      bus.bus.emit('docier:clipboard:copied', { ...envelope(), flavours: [...flavours] });
     },
-    announceDegraded,
     get session(): EditSession {
       return requireSession('command');
     },

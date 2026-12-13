@@ -440,7 +440,38 @@ export const ingestTable = (state: IngestState, table: Table, depth: number): In
   };
 };
 
+const NO_SPACE_BEFORE = { spaceBefore: mp(0), spaceBeforeLines: undefined };
+const NO_SPACE_AFTER = { spaceAfter: mp(0), spaceAfterLines: undefined };
+
+const tightened = (
+  state: IngestState,
+  blocks: readonly IngestedBlock[],
+): readonly IngestedBlock[] =>
+  blocks.map((block, at) => {
+    if (block.kind !== 'paragraph' || !block.paragraph.format.contextualSpacing) return block;
+    const { paragraph } = block;
+    const alike = (other: IngestedBlock | undefined): boolean =>
+      other?.kind === 'paragraph' && other.paragraph.paragraphGroup === paragraph.paragraphGroup;
+    const before = alike(blocks[at - 1]);
+    const after = alike(blocks[at + 1]);
+    if (!before && !after) return block;
+    const format = {
+      ...paragraph.format,
+      ...(before ? NO_SPACE_BEFORE : {}),
+      ...(after ? NO_SPACE_AFTER : {}),
+    };
+    const tight = { ...paragraph, format };
+    state.paragraphs[paragraph.index] = tight;
+    return { kind: 'paragraph', paragraph: tight };
+  });
+
 export const ingestBlockList = (
+  state: IngestState,
+  blocks: readonly BlockNode[],
+  depth: number,
+): readonly IngestedBlock[] => tightened(state, ingestBlocks(state, blocks, depth));
+
+const ingestBlocks = (
   state: IngestState,
   blocks: readonly BlockNode[],
   depth: number,
@@ -497,7 +528,7 @@ export const ingestBlockList = (
     }
     if (block.blockKind === 'contentControl') {
       const nested = (block as ContentControl).blocks();
-      for (const inner of ingestBlockList(state, nested, depth)) out.push(inner);
+      for (const inner of ingestBlocks(state, nested, depth)) out.push(inner);
       continue;
     }
     if (STRUCTURAL_BLOCKS.has(block.localName)) continue;

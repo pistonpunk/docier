@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractFragment } from '../../src/edit/clipboard/fragment.js';
-import { insertFragment } from '../../src/edit/clipboard/insert.js';
+import { insertSlice, sliceOfRange } from '../../src/edit/clipboard/index.js';
 import { createEditSession } from '../../src/edit/session.js';
 import { docPos } from '../../src/layout/index.js';
 import type { DocumentModel } from '../../src/model/index.js';
@@ -169,17 +168,9 @@ describe('copy and paste', () => {
     const last = slots[slots.length - 1];
     if (last === undefined) throw new Error('the fixture has no slot');
     const end = docPos(last.end as number);
-    const fragment = extractFragment({
-      model,
-      session,
-      range: { start: docPos(0), end },
-      documentId: 'doc-1',
-      revision: 1,
-    });
-    expect(fragment).toBeDefined();
-    if (fragment === undefined) return;
-    const result = insertFragment({ model, session, at: end, mode: 'keepSource', fragment });
-    expect(result.changed).toBe(true);
+    const slice = sliceOfRange(session, { start: docPos(0), end });
+    if (slice === undefined) throw new Error('nothing was copied');
+    expect(insertSlice(session, end, slice)).toBeDefined();
     const found = tokenElements(model);
     expect(found.length).toBeGreaterThanOrEqual(2);
     for (const element of found) {

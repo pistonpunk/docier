@@ -10,7 +10,7 @@ export interface GridArea {
   readonly right: number;
 }
 
-export const MIN_COLUMN_TWIPS = 200;
+export const MIN_COLUMN_TWIPS = 400;
 
 export const insertRows = (
   grid: TableGrid,

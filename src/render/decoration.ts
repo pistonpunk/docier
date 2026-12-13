@@ -1,7 +1,7 @@
 import type { BorderEdge, BorderLineStyle, BorderSet, Rect, Shading } from '../layout/index.js';
 import type { Mp } from '../units/index.js';
 import { mp } from '../units/index.js';
-import type { Frame } from './types.js';
+import type { Frame, RectStyle } from './types.js';
 import type { PaintScale } from './scale.js';
 import { formatPx } from './scale.js';
 import { applyStyle, positionStyle } from './style.js';
@@ -94,6 +94,28 @@ export const dashGradientOf = (
   return `repeating-linear-gradient(${direction}, ${color} 0 ${formatPx(on)}, transparent ${formatPx(on)} ${formatPx(on + off)})`;
 };
 
+const snapped = (from: number, length: number): readonly [number, number] => {
+  const start = Math.round(from);
+  return [start, Math.max(1, Math.round(from + length) - start)];
+};
+
+export const borderGeometryOf = (
+  band: Rect,
+  axis: BorderAxis,
+  frame: Frame,
+  scale: PaintScale,
+): RectStyle => {
+  const thickness = Math.max(1, Math.round(scale.px(axis === 'horizontal' ? band.height : band.width)));
+  const [x, across] = snapped(scale.px(band.x), scale.px(band.width));
+  const [y, down] = snapped(scale.px(band.y), scale.px(band.height));
+  return {
+    left: x - scale.px(frame.dx),
+    top: y - scale.px(frame.dy),
+    width: axis === 'horizontal' ? across : thickness,
+    height: axis === 'horizontal' ? thickness : down,
+  };
+};
+
 export const paintBorderEdge = (
   parent: HTMLElement,
   area: Rect,
@@ -110,18 +132,18 @@ export const paintBorderEdge = (
   for (let index = 0; index < lines; index += 1) {
     const node = box('docier-border');
     stamp(node, { [ATTR.border]: side });
-    const subBand = subBandOf(band, axis, index, lines);
+    const placed = borderGeometryOf(subBandOf(band, axis, index, lines), axis, frame, scale);
     if (PATTERNED.has(edge.style)) {
       applyStyle(
         node,
-        positionStyle(geometryAt(subBand, frame, scale), {
+        positionStyle(placed, {
           'background-color': 'transparent',
           'background-image': dashGradientOf(color, axis, dashPatternOf(edge.style, scale.px(edge.width))),
           'background-repeat': 'repeat',
         }),
       );
     } else {
-      applyStyle(node, positionStyle(geometryAt(subBand, frame, scale), { 'background-color': color }));
+      applyStyle(node, positionStyle(placed, { 'background-color': color }));
     }
     parent.appendChild(node);
   }

@@ -1,60 +1,54 @@
-import type { DocPos, DocRange } from '../../layout/index.js';
-import { docPos } from '../../layout/index.js';
 import { NOOP } from '../../api/constants.js';
-import { CancelledChangeError } from '../../api/commands.js';
-import { commandIdOf } from '../../api/errors.js';
 import type {
-  CommandContext,
   CommandDefinition,
   CommandRegistry,
   Disposable,
-  DocierErrorCode,
-  LayoutInvalidation,
   LocalizedString,
-  PermissionKey,
 } from '../../api/types.js';
-import type { EditCommandHost } from '../commands.js';
-import { caretSelection, isCollapsed, rangeAsDocRange } from '../selection.js';
+import type { DocPos, DocRange } from '../../layout/index.js';
+import { docPos } from '../../layout/index.js';
+import type { DocumentModel } from '../../model/index.js';
+import type { AreaHost, AreaSpec } from '../areas/support.js';
+import { areaCommand, installAll, writingAt } from '../areas/support.js';
+import { imageArgsOf } from '../image-file.js';
+import { objectsInPage, selectObject } from '../objects.js';
+import { removeSelected } from '../removal.js';
+import { cellBlockOf, scopeOf } from '../scope.js';
 import type { EditSelection } from '../selection.js';
-import { extractFragment, fragmentFromPlain } from './fragment.js';
-import { htmlOfFragment } from './html-export.js';
-import { importHtml } from './html-import.js';
-import { insertFragment } from './insert.js';
-import type { InsertOptions, InsertResult } from './insert.js';
-import { plainTextOfNodes } from './text.js';
-import { readFromData, writeSystemClipboardText, writeToData } from './transfer.js';
-import type { ClipboardBuffer, ClipboardRead } from './transfer.js';
-import type { RevisionMark } from '../mutation.js';
-import type {
-  ClipboardDataLike,
-  ClipboardDegradation,
-  ClipboardFlavour,
-  ClipboardFragment,
-  ClipboardPayload,
-  HtmlPolicy,
-  PasteMode,
-} from './types.js';
-import { payloadFlavours } from './types.js';
+import { caretSelection, isCollapsed, rangeAsDocRange, selectionOf } from '../selection.js';
+import type { EditSession } from '../session.js';
+import type { TableTarget } from '../table/target.js';
+import { fixWidths, gridFor, roomFor, selectCells, tableTargetOf } from '../table/target.js';
+import { totalWidth } from '../table/grid.js';
+import { plainText, sliceHtml } from './export.js';
+import { sliceOfHtml } from './import.js';
+import type { Placed } from './insert.js';
+import { fillCells, insertSlice } from './insert.js';
+import type { Slice } from './slice.js';
+import { isTable, sliceOfCells, sliceOfRange, sliceOfText } from './slice.js';
+import type { Clip, ClipboardBuffer, ClipboardDataLike } from './transfer.js';
+import {
+  canReadSystem,
+  isEmptyClip,
+  readClip,
+  readSystemClip,
+  writeClip,
+  writeSystemClip,
+} from './transfer.js';
 
-const CONTAINER_INVALIDATION: LayoutInvalidation = { kind: 'container', story: 'body' };
-
-const NO_DOCUMENT: LocalizedString = 'No document is loaded';
-
-export interface ClipboardCommandHost extends EditCommandHost {
+export interface ClipboardCommandHost extends AreaHost {
   readonly buffer: ClipboardBuffer;
-  readonly htmlPolicy: HtmlPolicy;
-  readonly documentId: string;
-  announceCopied(flavours: readonly ClipboardFlavour[], degraded: readonly ClipboardDegradation[]): void;
-  announceDegraded(degraded: readonly ClipboardDegradation[]): void;
+  announceCopied(flavours: readonly string[]): void;
 }
 
-export interface ClipboardCommandArgs {
+export interface CopyArgs {
+  readonly data?: ClipboardDataLike | undefined;
+}
+
+export interface PasteArgs {
   readonly data?: ClipboardDataLike | undefined;
   readonly text?: string | undefined;
   readonly html?: string | undefined;
-  readonly fragment?: ClipboardFragment | undefined;
-  readonly mode?: PasteMode | undefined;
-  readonly flavour?: ClipboardFlavour | undefined;
   readonly at?: DocPos | undefined;
 }
 
@@ -64,6 +58,10 @@ export interface MoveRangeArgs {
   readonly copy?: boolean | undefined;
 }
 
+const SELECT_FIRST: LocalizedString = 'Select something first';
+const NOTHING_TO_PASTE: LocalizedString = 'There is nothing to paste';
+const NOWHERE_TO_MOVE: LocalizedString = 'Drop the selection somewhere outside itself';
+
 export const clipboardCommandIds: readonly string[] = [
   'docier.command.clipboard.copy',
   'docier.command.clipboard.cut',
@@ -72,341 +70,261 @@ export const clipboardCommandIds: readonly string[] = [
   'docier.command.clipboard.moveRange',
 ];
 
-const degrade = (
-  list: ClipboardDegradation[],
-  reason: string,
-  detail: string | undefined,
-): void => {
-  if (list.some((entry) => entry.reason === reason && entry.detail === detail)) return;
-  list.push(detail === undefined ? { reason } : { reason, detail });
+const names = new WeakMap<DocumentModel, string>();
+
+const nameOf = (model: DocumentModel): string => {
+  const known = names.get(model);
+  if (known !== undefined) return known;
+  const name = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  names.set(model, name);
+  return name;
 };
 
-const nonEmpty = (value: string | undefined): string | undefined =>
-  value === undefined || value === '' ? undefined : value;
-
-const readOfPayload = (payload: ClipboardPayload): ClipboardRead => ({
-  payload,
-  degraded: payload.degraded,
-});
-
-const sourceFromArgs = (args: ClipboardCommandArgs): ClipboardRead | undefined => {
-  if (args.fragment !== undefined) return readOfPayload({
-    fragment: args.fragment,
-    html: undefined,
-    plain: undefined,
-    degraded: args.fragment.degraded,
-  });
-  const text = nonEmpty(args.text);
-  const html = nonEmpty(args.html);
-  if (text !== undefined || html !== undefined) {
-    return readOfPayload({ fragment: undefined, html, plain: text, degraded: [] });
-  }
-  return args.data === undefined ? undefined : readFromData(args.data);
+export const sliceOfSelection = (
+  session: EditSession,
+  selection: EditSelection,
+): Slice | undefined => {
+  const block = cellBlockOf(session, selection);
+  const slice =
+    block === undefined
+      ? sliceOfRange(session, rangeAsDocRange(selection))
+      : sliceOfCells(session, block);
+  return slice === undefined ? undefined : { ...slice, source: nameOf(session.model) };
 };
 
-const captureSelection = (
-  host: ClipboardCommandHost,
-  range: DocRange,
-): ClipboardPayload | undefined => {
-  const fragment = extractFragment({
-    model: host.session.model,
-    session: host.session,
-    range,
-    documentId: host.documentId,
-    revision: host.session.revision,
-  });
-  if (fragment === undefined) return undefined;
-  const nodes = [...fragment.blocks, ...fragment.tail];
-  const degraded = [...fragment.degraded];
-  if (nodes.some((node) => node.kind === 'element' && node.localName === 'drawing')) {
-    degrade(degraded, 'image-plain', 'drawing');
-  }
-  return {
-    fragment,
-    html: htmlOfFragment(fragment.blocks, fragment.tail),
-    plain: plainTextOfNodes(nodes, {
-      onDegrade: (reason, detail) => degrade(degraded, reason, detail),
-    }),
-    degraded,
+const copy = (host: ClipboardCommandHost, data: ClipboardDataLike | undefined): boolean => {
+  const slice = sliceOfSelection(host.session, host.selection);
+  if (slice === undefined) return false;
+  const clip: Clip = {
+    slice,
+    html: sliceHtml(host.session.model, slice),
+    text: plainText(slice.blocks),
   };
-};
-
-const publishPayload = (
-  host: ClipboardCommandHost,
-  payload: ClipboardPayload,
-  data: ClipboardDataLike | undefined,
-): readonly ClipboardDegradation[] => {
-  host.buffer.remember(payload);
-  const degraded = [...payload.degraded];
-  if (data === undefined) degrade(degraded, 'clipboard-write-skipped', 'no-event-data');
-  else degraded.push(...writeToData(data, payload));
-  if (payload.plain !== undefined) {
-    writeSystemClipboardText(payload.plain).catch(() => undefined);
-  }
-  return degraded;
-};
-
-const commit = (
-  host: ClipboardCommandHost,
-  ctx: CommandContext<unknown>,
-  selection: EditSelection | undefined,
-): void => {
-  ctx.mutate(() => ({
-    value: undefined,
-    changed: true,
-    affectedRanges: [],
-    invalidation: CONTAINER_INVALIDATION,
-  }));
-  if (selection !== undefined) host.setSelection(selection, 'input', undefined);
-};
-
-const insertInto = (
-  host: ClipboardCommandHost,
-  options: Omit<InsertOptions, 'model' | 'session'>,
-): InsertResult => {
-  let result: InsertResult = {
-    changed: false,
-    caret: undefined,
-    inserted: undefined,
-    degraded: [],
-  };
-  host.session.changeRegions(() => {
-    result = insertFragment({ model: host.session.model, session: host.session, ...options });
-  });
-  return result;
-};
-
-const chooseFragment = (
-  host: ClipboardCommandHost,
-  args: ClipboardCommandArgs,
-  read: ClipboardRead | undefined,
-  textOnly: boolean,
-): { readonly fragment: ClipboardFragment | undefined; readonly degraded: ClipboardDegradation[] } => {
-  const degraded: ClipboardDegradation[] = [...(read?.degraded ?? [])];
-  const payload = read?.payload;
-  if (args.flavour === 'docx' || args.flavour === 'rtf') {
-    degrade(degraded, 'flavour-unsupported', args.flavour);
-  }
-  const forced = args.flavour;
-  if (!textOnly && forced !== 'plain' && forced !== 'html' && payload?.fragment !== undefined) {
-    return { fragment: payload.fragment, degraded };
-  }
-  if (!textOnly && forced !== 'plain' && payload?.html !== undefined) {
-    const imported = importHtml(payload.html, host.documentId, host.session.revision, host.htmlPolicy);
-    if (imported !== undefined) {
-      degraded.push(...imported.degraded);
-      return { fragment: imported, degraded };
-    }
-    degrade(degraded, 'html-parse-failed', undefined);
-  }
-  const plain = payload?.plain;
-  if (plain === undefined) return { fragment: undefined, degraded };
-  return {
-    fragment: fragmentFromPlain(host.documentId, host.session.revision, plain),
-    degraded,
-  };
-};
-
-const applyPaste = (
-  host: ClipboardCommandHost,
-  ctx: CommandContext<unknown>,
-  args: ClipboardCommandArgs,
-  read: ClipboardRead | undefined,
-  mode: PasteMode,
-): boolean => {
-  const chosen = chooseFragment(host, args, read, mode === 'textOnly');
-  if (chosen.fragment === undefined) {
-    degrade(chosen.degraded, 'paste-empty', undefined);
-    host.announceDegraded(chosen.degraded);
-    return false;
-  }
-  const result = insertInto(host, {
-    at: args.at ?? rangeAsDocRange(host.selection).start,
-    mode,
-    fragment: chosen.fragment,
-  });
-  const degraded = [...chosen.degraded, ...result.degraded];
-  if (degraded.length > 0) host.announceDegraded(degraded);
-  if (!result.changed) return false;
-  markMoveDestination(host, result);
-  const caret = result.caret;
-  commit(host, ctx, caret === undefined ? undefined : caretSelection(caret, 'downstream'));
+  host.buffer.clip = clip;
+  if (data === undefined) void writeSystemClip(clip);
+  else writeClip(data, clip);
+  host.announceCopied(['slice', 'html', 'plain']);
   return true;
 };
 
-interface Spec {
-  readonly action: string;
-  readonly label: LocalizedString;
-  readonly enabled: (host: ClipboardCommandHost, args: ClipboardCommandArgs & MoveRangeArgs) => boolean;
-  readonly reason: LocalizedString;
-  readonly code: DocierErrorCode;
-  readonly permissions: readonly PermissionKey[] | undefined;
-}
+const copySpec = (host: ClipboardCommandHost): AreaSpec<CopyArgs | undefined> => ({
+  id: 'docier.command.clipboard.copy',
+  label: 'Copy',
+  category: 'clipboard',
+  code: 'EMPTY_SELECTION',
+  layer: 'chrome',
+  chrome: true,
+  undoable: false,
+  enabledIn: () => !isCollapsed(host.selection),
+  reason: () => SELECT_FIRST,
+  run: (_host, args) => copy(host, args?.data),
+});
 
-const isBlankRead = (read: ClipboardRead): boolean =>
-  read.payload.fragment === undefined &&
-  nonEmpty(read.payload.html) === undefined &&
-  nonEmpty(read.payload.plain) === undefined;
-
-const canPaste = (host: ClipboardCommandHost, args: ClipboardCommandArgs): boolean => {
-  const direct = sourceFromArgs(args);
-  if (direct !== undefined && !isBlankRead(direct)) return true;
-  return host.buffer.hasContent;
+const removing = (host: AreaHost, mode: 'content' | 'structure'): DocPos | undefined => {
+  let at: DocPos | undefined;
+  writingAt(host, () => {
+    at = removeSelected(host.session, host.selection, mode);
+    return at !== undefined;
+  });
+  if (at !== undefined) host.session.relayout();
+  return at === undefined ? undefined : host.session.index.clamp(at);
 };
 
-const SPECS: readonly Spec[] = [
-  {
-    action: 'copy',
-    label: 'Copy',
-    enabled: (host) => host.loaded && !isCollapsed(host.selection),
-    reason: 'Select the text to copy',
-    code: 'EMPTY_SELECTION',
-    permissions: undefined,
+const cutSpec = (host: ClipboardCommandHost): AreaSpec<CopyArgs | undefined> => ({
+  id: 'docier.command.clipboard.cut',
+  label: 'Cut',
+  category: 'clipboard',
+  code: 'EMPTY_SELECTION',
+  permissions: ['paste'],
+  enabledIn: () => !isCollapsed(host.selection),
+  reason: () => SELECT_FIRST,
+  run: (_host, args) => {
+    if (!copy(host, args?.data)) return false;
+    const at = removing(host, 'structure');
+    if (at === undefined) return false;
+    host.setSelection(caretSelection(at, 'downstream'), 'input');
+    return true;
   },
-  {
-    action: 'cut',
-    label: 'Cut',
-    enabled: (host) => host.loaded && host.editable && !isCollapsed(host.selection),
-    reason: 'Select the text to cut',
-    code: 'EMPTY_SELECTION',
-    permissions: ['paste'],
-  },
-  {
-    action: 'paste',
-    label: 'Paste',
-    enabled: (host, args) => host.loaded && host.editable && canPaste(host, args),
-    reason: 'The clipboard is empty or unavailable',
-    code: 'CLIPBOARD_UNAVAILABLE',
-    permissions: ['paste'],
-  },
-  {
-    action: 'pastePlain',
-    label: 'Paste without formatting',
-    enabled: (host, args) => host.loaded && host.editable && canPaste(host, args),
-    reason: 'The clipboard is empty or unavailable',
-    code: 'CLIPBOARD_UNAVAILABLE',
-    permissions: ['paste'],
-  },
-  {
-    action: 'moveRange',
-    label: 'Move the selection',
-    enabled: (host, args) =>
-      host.loaded && host.editable && args.from !== undefined && args.to !== undefined,
-    reason: 'There is nothing to move to that position',
-    code: 'INAPPLICABLE',
-    permissions: ['edit', 'paste'],
-  },
-];
+});
 
-const runCopy = (
-  host: ClipboardCommandHost,
-  ctx: CommandContext<unknown>,
-  args: ClipboardCommandArgs,
-  remove: boolean,
-): typeof NOOP | undefined => {
-  const range = rangeAsDocRange(host.selection);
-  const payload = captureSelection(host, range);
-  if (payload === undefined) {
-    host.announceDegraded([{ reason: 'copy-empty' }]);
-    return NOOP;
+const sliceOfClip = (clip: Clip, plain: boolean): Slice | undefined => {
+  if (!plain) {
+    if (clip.slice !== undefined) return clip.slice;
+    const rich = clip.html === undefined ? undefined : sliceOfHtml(clip.html);
+    if (rich !== undefined) return rich;
   }
-  const degraded = publishPayload(host, payload, args.data);
-  host.announceCopied(payloadFlavours(payload), degraded);
-  if (!remove) return undefined;
-  // a cut under track changes is the source half of a move; the id it leaves in
-  // the buffer is what a paste back into this document completes
-  const tracking = host.session.model.settings?.trackChanges === true;
-  const move = tracking ? host.session.revisionMark('moveFrom') : undefined;
-  host.buffer.rememberMove(move?.id);
-  if (!host.session.deleteRange(range, move)) return NOOP;
-  commit(host, ctx, caretSelection(range.start, 'downstream'));
-  return undefined;
+  if (clip.text !== undefined) return sliceOfText(clip.text);
+  const rich = clip.html === undefined ? undefined : sliceOfHtml(clip.html);
+  if (rich !== undefined) return sliceOfText(plainText(rich.blocks));
+  return clip.slice === undefined ? undefined : sliceOfText(plainText(clip.slice.blocks));
 };
 
-const markMoveDestination = (host: ClipboardCommandHost, result: InsertResult): void => {
-  const id = host.buffer.moveId();
-  if (id === undefined || result.inserted === undefined) return;
-  if (host.session.model.settings?.trackChanges !== true) return;
-  const range = result.inserted;
-  host.buffer.rememberMove(undefined);
-  const mark: RevisionMark = { ...host.session.revisionMark('moveTo'), id };
-  host.session.changeRegions(() => {
-    host.session.markRange(range, mark);
+const cellTarget = (
+  host: AreaHost,
+  at: DocPos | undefined,
+): { target: TableTarget; chosen: boolean } | undefined => {
+  if (at === undefined) {
+    const chosen = cellBlockOf(host.session, host.selection);
+    const target = tableTargetOf(host);
+    return target === undefined ? undefined : { target, chosen: chosen !== undefined };
+  }
+  const target = tableTargetOf(host, at);
+  return target === undefined ? undefined : { target, chosen: false };
+};
+
+const finish = (host: AreaHost, placed: Placed | undefined, select: boolean): boolean => {
+  if (placed === undefined) return false;
+  if (placed.cells !== undefined && placed.cells[0] !== placed.cells[1]) {
+    if (selectCells(host, placed.cells[0], placed.cells[1])) return true;
+  }
+  const { start, end } = placed.range;
+  host.setSelection(
+    select && end > start ? selectionOf(start, end) : caretSelection(end, 'upstream'),
+    'input',
+  );
+  return true;
+};
+
+const put = (
+  host: AreaHost,
+  slice: Slice,
+  at: DocPos | undefined,
+  select = false,
+): boolean => {
+  const { session } = host;
+  const here = slice.source !== undefined && slice.source === nameOf(session.model);
+  const only = slice.blocks.length === 1 && isTable(slice.blocks[0]);
+  const cell = only ? cellTarget(host, at) : undefined;
+  let placed: Placed | undefined;
+  if (cell !== undefined) {
+    const { target, chosen } = cell;
+    const grid = gridFor(host, target);
+    const room = roomFor(host, target);
+    writingAt(host, () => {
+      fixWidths(grid.table, totalWidth(grid));
+      placed = fillCells(session, target.block, chosen, slice, room, grid, here);
+      return placed !== undefined;
+    });
+    return finish(host, placed, false);
+  }
+  const replaced = at === undefined && !isCollapsed(host.selection);
+  const start = at ?? (replaced ? removing(host, 'content') : host.selection.focus);
+  if (start === undefined) return false;
+  writingAt(host, () => {
+    placed = insertSlice(session, start, slice, here);
+    return placed !== undefined;
   });
+  return finish(host, placed, select) || replaced;
 };
 
-const runMove = (
+const clipOfArgs = (args: PasteArgs | undefined): Clip | undefined => {
+  if (args?.data !== undefined) return readClip(args.data);
+  if (args?.html === undefined && args?.text === undefined) return undefined;
+  return { html: args.html, text: args.text };
+};
+
+const pasteSpec = (
   host: ClipboardCommandHost,
-  ctx: CommandContext<unknown>,
-  args: MoveRangeArgs,
-): typeof NOOP | undefined => {
-  const from = args.from;
-  const to = args.to;
-  if (from === undefined || to === undefined) return NOOP;
-  if ((from.end as number) <= (from.start as number)) return NOOP;
-  if ((to as number) > (from.start as number) && (to as number) < (from.end as number)) return NOOP;
-  const fragment = extractFragment({
-    model: host.session.model,
-    session: host.session,
-    range: from,
-    documentId: host.documentId,
-    revision: host.session.revision,
-  });
-  if (fragment === undefined) return NOOP;
-  let destination = to;
-  if (args.copy !== true) {
-    if (!host.session.deleteRange(from)) return NOOP;
-    host.session.relayout();
-    if ((to as number) >= (from.end as number)) {
-      destination = docPos((to as number) - ((from.end as number) - (from.start as number)));
+  registry: CommandRegistry,
+  plain: boolean,
+): AreaSpec<PasteArgs | undefined> => {
+  const id = plain ? 'docier.command.clipboard.pastePlain' : 'docier.command.clipboard.paste';
+  const fetch = async (at: DocPos | undefined): Promise<void> => {
+    const read = await readSystemClip();
+    if (!host.loaded) return;
+    if (read?.image !== undefined && !plain) {
+      const args = await imageArgsOf(read.image).catch(() => undefined);
+      if (args !== undefined) await registry.execute('docier.command.object.insertImage', args);
+      return;
     }
+    const kept = host.buffer.clip;
+    const fresh = read?.clip;
+    const same = (value: string | undefined): string => (value ?? '').replace(/\s+/g, ' ').trim();
+    const own = kept !== undefined && (isEmptyClip(fresh) || same(fresh?.text) === same(kept.text));
+    const clip = own ? kept : fresh;
+    if (clip === undefined || isEmptyClip(clip)) return;
+    await registry.execute(id, { clip, at });
+  };
+  const clipOf = (args: (PasteArgs & { readonly clip?: Clip }) | undefined): Clip | undefined =>
+    args?.clip ?? clipOfArgs(args);
+  return {
+    id,
+    label: plain ? 'Paste without formatting' : 'Paste',
+    category: 'clipboard',
+    code: 'CLIPBOARD_UNAVAILABLE',
+    permissions: ['paste'],
+    enabledIn: (_host, args) =>
+      !isEmptyClip(clipOf(args)) || host.buffer.clip !== undefined || (clipOf(args) === undefined && canReadSystem()),
+    reason: () => NOTHING_TO_PASTE,
+    run: (_host, args) => {
+      const given = clipOf(args);
+      if (given === undefined && canReadSystem()) {
+        void fetch(args?.at);
+        return NOOP;
+      }
+      const clip = isEmptyClip(given) ? host.buffer.clip : given;
+      const slice = clip === undefined ? undefined : sliceOfClip(clip, plain);
+      return slice !== undefined && put(host, slice, args?.at);
+    },
+  };
+};
+
+const selectMovedPicture = (host: AreaHost, slice: Slice): void => {
+  const { session } = host;
+  const { start, end } = rangeAsDocRange(host.selection);
+  if (slice.media.length !== 1 || end - start !== 1) return;
+  for (const page of session.layout.pages) {
+    const box = objectsInPage(session, page).find((entry) => entry.range.start === start);
+    if (box === undefined) continue;
+    selectObject(session, box.objectId);
+    host.setSelection(caretSelection(end, 'upstream'), 'input');
+    return;
   }
-  const result = insertInto(host, { at: destination, mode: 'keepSource', fragment });
-  if (!result.changed) return NOOP;
-  const degraded = [...fragment.degraded, ...result.degraded];
-  if (degraded.length > 0) host.announceDegraded(degraded);
-  commit(host, ctx, result.caret === undefined ? undefined : caretSelection(result.caret, 'downstream'));
-  return undefined;
+};
+
+const endOf = (session: EditSession): number => session.index.documentEnd;
+
+const moveSpec: AreaSpec<MoveRangeArgs> = {
+  id: 'docier.command.clipboard.moveRange',
+  label: 'Move the selection',
+  category: 'clipboard',
+  code: 'INAPPLICABLE',
+  permissions: ['edit', 'paste'],
+  enabledIn: (_host, args) =>
+    args?.from !== undefined &&
+    args.to !== undefined &&
+    args.from.end > args.from.start &&
+    (args.to < args.from.start || args.to > args.from.end),
+  reason: () => NOWHERE_TO_MOVE,
+  run: (host, args) => {
+    const { from, to } = args;
+    if (from === undefined || to === undefined) return false;
+    const { session } = host;
+    const selection = selectionOf(from.start, from.end);
+    const slice = sliceOfSelection(session, selection);
+    if (slice === undefined) return false;
+    let at = to;
+    if (args.copy !== true) {
+      const before = endOf(session);
+      const whole = scopeOf(session, selection).kind === 'cells' ? 'content' : 'structure';
+      writingAt(host, () => removeSelected(session, selection, whole) !== undefined);
+      session.relayout();
+      if (to >= from.end) at = docPos(to - (before - endOf(session)));
+    }
+    if (!put(host, slice, session.index.clamp(at), true)) return false;
+    selectMovedPicture(host, slice);
+    return true;
+  },
 };
 
 export const installClipboardCommands = (
   registry: CommandRegistry,
   host: ClipboardCommandHost,
-): readonly Disposable[] => {
-  return SPECS.map((spec) => {
-    const definition: CommandDefinition<ClipboardCommandArgs & MoveRangeArgs, void> = {
-      id: commandIdOf(`docier.command.clipboard.${spec.action}`),
-      label: spec.label,
-      category: 'clipboard',
-      layer: spec.action === 'copy' ? 'chrome' : 'document',
-      undoable: spec.action !== 'copy',
-      repeatable: false,
-      ...(spec.permissions === undefined ? {} : { permissions: spec.permissions }),
-      disabledCode: spec.code,
-      invalidation: () => CONTAINER_INVALIDATION,
-      isEnabled: (ctx) => spec.enabled(host, ctx.args ?? {}),
-      disabledReason: () => (host.loaded ? spec.reason : NO_DOCUMENT),
-      execute: (args, ctx) => {
-        const payload = args ?? {};
-        if (spec.action === 'copy' || spec.action === 'cut') {
-          return runCopy(host, ctx, payload, spec.action === 'cut');
-        }
-        if (spec.action === 'moveRange') return runMove(host, ctx, payload);
-        const direct = sourceFromArgs(payload);
-        const recalled = host.buffer.recalled();
-        const read =
-          direct !== undefined && !isBlankRead(direct)
-            ? direct
-            : recalled !== undefined
-              ? readOfPayload(recalled)
-              : direct;
-        if (read === undefined) throw new CancelledChangeError(spec.reason);
-        const mode: PasteMode =
-          payload.mode ?? (spec.action === 'pastePlain' ? 'textOnly' : 'keepSource');
-        if (!applyPaste(host, ctx, payload, read, mode)) return NOOP;
-        return undefined;
-      },
-    };
-    return registry.register(definition);
-  });
-};
+): readonly Disposable[] =>
+  installAll(registry, [
+    areaCommand(host, copySpec(host)),
+    areaCommand(host, cutSpec(host)),
+    areaCommand(host, pasteSpec(host, registry, false)),
+    areaCommand(host, pasteSpec(host, registry, true)),
+    areaCommand(host, moveSpec),
+  ] as readonly CommandDefinition<never, void>[]);

@@ -124,36 +124,19 @@ describe('caret movement', () => {
    * The paragraphs are 'alpha' (0..4), 'beta' (6..10), 'gamma' (11..16), so the
    * column of position 1 is position 7 on the second line, and position 4 is 9.
    */
-  it('keeps the caret column when a vertical move collapses a selection', async () => {
+  it('moves a line from the edge of the selection, keeping the column', async () => {
     const handle = await editorOf(FIXTURE);
-
-    // select part of the first line, as a drag would
-    await run(handle, 'selection.setCaret', { pos: pos(1) });
-    await run(handle, 'selection.extendTo', { pos: pos(4) });
-    expect(handle.selection.focus).toBe(4);
-
-    // this move only collapses, onto the near edge
-    await run(handle, 'selection.moveUp', { extend: false });
-    expect(handle.selection.focus).toBe(1);
-
-    // the next one descends in that column: 7, not the 6 that column 0 gives
-    await run(handle, 'selection.moveDown', { extend: false });
-    expect(handle.selection.focus).toBe(7);
-  });
-
-  it('keeps the caret column when a vertical move collapses to the far edge', async () => {
-    const handle = await editorOf(FIXTURE);
-
-    // a selection inside the middle line, so the next move has a line to go to
     await run(handle, 'selection.setCaret', { pos: pos(7) });
     await run(handle, 'selection.extendTo', { pos: pos(9) });
 
+    await run(handle, 'selection.moveUp', { extend: false });
+    expect(handle.selection.anchor).toBe(1);
+    expect(handle.selection.focus).toBe(1);
+
+    await run(handle, 'selection.setCaret', { pos: pos(1) });
+    await run(handle, 'selection.extendTo', { pos: pos(3) });
     await run(handle, 'selection.moveDown', { extend: false });
     expect(handle.selection.focus).toBe(9);
-
-    // three characters into the second line is position 3 on the first
-    await run(handle, 'selection.moveUp', { extend: false });
-    expect(handle.selection.focus).toBe(3);
   });
 
   it('selects the whole story and clears it', async () => {

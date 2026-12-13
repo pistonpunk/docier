@@ -1,61 +1,23 @@
-export type {
-  ClipboardDataLike,
-  ClipboardDegradation,
-  ClipboardFlavour,
-  ClipboardFragment,
-  ClipboardPayload,
-  ClipboardPort,
-  ClipboardRelationship,
-  ClipboardSourceArgs,
-  HtmlPolicy,
-  PasteMode,
-} from './types.js';
+export type { Slice, SliceLink, SliceList, SliceMedia } from './slice.js';
+export { decodeSlice, encodeSlice, sliceOfCells, sliceOfRange, sliceOfText } from './slice.js';
+export { sliceOfHtml } from './import.js';
+export { blocksHtml, escapeHtml, plainText, sliceHtml } from './export.js';
+export type { HtmlSource } from './export.js';
+export type { Placed } from './insert.js';
+export { fillCells, insertSlice } from './insert.js';
+export type { Clip, ClipboardBuffer, ClipboardDataLike } from './transfer.js';
 export {
-  DEFAULT_HTML_POLICY,
-  DEFAULT_MAX_HTML_DEPTH,
-  DEFAULT_MAX_HTML_NODES,
-  DOCX_MIME,
-  FRAGMENT_FORMAT,
-  FRAGMENT_MIME,
-  HTML_GENERATOR,
   HTML_MIME,
   PLAIN_MIME,
-  RTF_MIME,
-  emptyPayload,
-  hasContent,
-  payloadFlavours,
-} from './types.js';
-export type { PlainTextOptions } from './text.js';
-export {
-  isTextElement,
-  logicalLengthOfNode,
-  logicalLengthOfNodes,
-  logicalLengthOfParagraph,
-  plainTextOfNode,
-  plainTextOfNodes,
-} from './text.js';
-export type { ExtractOptions } from './fragment.js';
-export {
-  createWrapper,
-  decodeFragment,
-  encodeFragment,
-  extractFragment,
-  fragmentFromPlain,
-} from './fragment.js';
-export type { InsertOptions, InsertResult } from './insert.js';
-export { insertFragment } from './insert.js';
-export type { ClipboardBuffer, ClipboardRead } from './transfer.js';
-export {
+  SLICE_MIME,
   createClipboardBuffer,
-  readFromData,
-  writeSystemClipboardText,
-  writeToData,
+  readClip,
+  writeClip,
 } from './transfer.js';
-export { escapeHtml, generatorMeta, htmlOfFragment, htmlOfNode, htmlOfParagraph } from './html-export.js';
-export { importHtml } from './html-import.js';
 export type {
-  ClipboardCommandArgs,
   ClipboardCommandHost,
+  CopyArgs,
   MoveRangeArgs,
+  PasteArgs,
 } from './commands.js';
-export { clipboardCommandIds, installClipboardCommands } from './commands.js';
+export { clipboardCommandIds, installClipboardCommands, sliceOfSelection } from './commands.js';

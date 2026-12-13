@@ -103,7 +103,6 @@ try {
   handle = createEditor(
     host,
     {
-      // ui.chrome and layout.measurer are reload keys: they must be set here, they cannot be applied later.
       ui: { chrome: 'full', ariaLabel: 'docier demo document' },
       layout: { measurer },
       document: { docId: 'docier-demo', autoFocus: true },
@@ -216,18 +215,6 @@ handle.events.on('docier:command:blocked', (event) => {
     message: `command "${event.commandId}" was blocked: ${reason}`,
     source: 'api/commands.ts',
   });
-});
-
-handle.events.on('docier:clipboard:degraded', (event) => {
-  for (const entry of event.entries) {
-    panel.add({
-      code: 'clipboard.degraded',
-      severity: 'warning',
-      message: entry.reason,
-      detail: entry.detail,
-      source: 'edit/clipboard',
-    });
-  }
 });
 
 handle.events.on('docier:render:layoutend', (event: LayoutEnd) => {

@@ -658,7 +658,7 @@ const ingestContent = (
     paragraph: {
       index: 0,
       format,
-      paragraphGroup: resolvedParagraph.describe('contextualSpacing') ?? 'none',
+      paragraphGroup: paragraph.properties.styleId ?? '',
       markFormat,
       runs,
       numbering: undefined,

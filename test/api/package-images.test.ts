@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor } from '../../src/api/editor.js';
 import type { EditorHandle } from '../../src/api/editor.js';
-import { escapeHtml } from '../../src/edit/clipboard/html-export.js';
+import { escapeHtml } from '../../src/edit/clipboard/index.js';
 import { MISSING_IMAGE_LABEL } from '../../src/render/inline-object.js';
 import { openModel } from '../model/support.js';
 import {

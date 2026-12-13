@@ -87,7 +87,9 @@ const createCell = (row: XmlElement, width: Twip): XmlElement => {
   const cell = createChild(row, 'tc');
   const properties = createChild(cell, 'tcPr');
   setWidth(createChild(properties, 'tcW'), width);
-  createChild(cell, 'p');
+  const spacing = createChild(createChild(createChild(cell, 'p'), 'pPr'), 'spacing');
+  setWAttr(spacing, 'before', '0');
+  setWAttr(spacing, 'after', '0');
   return cell;
 };
 
@@ -101,6 +103,7 @@ export const createTableElement = (owner: XmlElement, shape: TableShape): XmlEle
     createChild(properties, 'tblW'),
     twip(widths.reduce((sum, value) => sum + value, 0)),
   );
+  setWAttr(createChild(properties, 'tblLayout'), 'type', 'fixed');
   const margins = createChild(properties, 'tblCellMar');
   for (const side of ['top', 'left', 'bottom', 'right']) {
     const margin = createChild(margins, side);

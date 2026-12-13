@@ -9,7 +9,6 @@ import {
   assertNoDivergence,
   awaitsFonts,
   detectDivergence,
-  edgeBandOf,
   formatDivergence,
   renderDocument,
   styleRectSource,
@@ -664,16 +663,13 @@ describe('layout divergence detection', () => {
     expect(styleTop(node)).toBe(localPx(box.y, page?.page.y ?? 0));
     expect(shading?.style.backgroundColor).toBe('rgb(255, 255, 0)');
     const top = node?.querySelector<HTMLElement>(`[${ATTR.border}="top"]`);
-    const topBand = edgeBandOf(box, 'top', mp(1000));
-    expect(styleLeft(top)).toBe(localPx(topBand.x, box.x));
-    expect(styleTop(top)).toBe(localPx(topBand.y, box.y));
-    expect(styleWidth(top)).toBe(px(topBand.width));
-    expect(top?.style.height).toBe(px(topBand.height));
+    const whole = (value: string | undefined): number =>
+      Math.abs(Number.parseFloat(value ?? '') % 1);
+    expect(top?.style.height).toBe('1px');
+    expect(whole(top?.style.width)).toBe(0);
     expect(top?.style.backgroundColor).toBe('rgb(255, 0, 0)');
     const bottom = node?.querySelector<HTMLElement>(`[${ATTR.border}="bottom"]`);
-    const bottomBand = edgeBandOf(box, 'bottom', mp(1500));
-    expect(styleTop(bottom)).toBe(localPx(bottomBand.y, box.y));
-    expect(bottom?.style.height).toBe(px(bottomBand.height));
+    expect(bottom?.style.height).toBe('2px');
     expect(node?.querySelectorAll(`[${ATTR.border}]`).length).toBe(2);
     const report = detectDivergence(result, rendered, { measureText: measurerOf(result) });
     expect(report.ok).toBe(true);

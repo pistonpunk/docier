@@ -23,7 +23,7 @@ import type { PaintScale } from './scale.js';
 import { formatNumber, formatPx, paintScale } from './scale.js';
 import { ATTR, frameOf, geometryAt } from './dom.js';
 import { fontShorthand, runFontSpec } from './style.js';
-import { BORDER_SIDES, edgeBandOf, shadingColorOf } from './decoration.js';
+import { BORDER_SIDES, axisOf, borderGeometryOf, edgeBandOf, shadingColorOf } from './decoration.js';
 import { needsSegmentation, segmentsOf } from './runs.js';
 import { objectBoxOf, rotatedBounds } from './inline-object.js';
 
@@ -777,7 +777,7 @@ export const detectDivergence = (
         const rect = rectOf(painted);
         if (rect !== undefined) rects.push(localRect(rect, sheetRect));
       }
-      const expected = geometryAt(edgeBandOf(area, side, edge.width), frame, scale);
+      const expected = borderGeometryOf(edgeBandOf(area, side, edge.width), axisOf(side), frame, scale);
       if (rects.length === 0) {
         push(
           {

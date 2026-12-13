@@ -56,12 +56,12 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 
 ### P · Speed
 
-- [ ] P1 **code** Reuse paragraph layout for unchanged paragraphs
+- [x] P1 **code** Reuse paragraph layout for unchanged paragraphs
 - [ ] P2 **code** Reuse table layout for unchanged tables
-- [ ] P3 **code** Repaint only pages that changed; keep the DOM of the rest
-- [ ] P4 **code** History stores only changed blocks instead of two full body clones per key
-- [ ] P5 **code** `docier:doc:change` stops diffing the whole body on every key
-- [ ] P6 **code** Position index and slots update without rebuilding the document
+- [x] P3 **code** Repaint only pages that changed; keep the DOM of the rest
+- [x] P4 **code** History stores only changed blocks instead of two full body clones per key
+- [x] P5 **code** `docier:doc:change` stops diffing the whole body on every key
+- [x] P6 **code** Position index and slots update without rebuilding the document
 - [ ] P7 Only paint pages near the viewport in long documents
 - [ ] P8 Toolbar and status bar refresh at most once per frame
 - [ ] P9 Undo and redo on a 43-page document under 50 ms
@@ -75,7 +75,7 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [ ] C5 Caret stays solid while typing or moving and blinks only when idle
 - [ ] C6 **code** Caret disappears if its page is not painted yet; it must always resolve
 - [ ] C7 Caret height and slant follow the text at that point, including empty paragraphs and mixed sizes
-- [ ] C8 **seen** After paste the caret sits inside the pasted text instead of after it
+- [x] C8 **seen** After paste the caret sits inside the pasted text instead of after it
 - [ ] C9 **code** Composition (IME, dead keys, ă â î ș ț, Cyrillic) is invisible until committed
 - [ ] C10 Every toolbar action, menu, dialog and panel returns focus and the same selection
 - [ ] C11 Scroll follows the caret with a margin, with no jump when it is already visible
@@ -111,45 +111,45 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 
 ### L · Lists
 
-- [ ] L1 **seen** Enter on an empty item adds another bullet instead of leaving the list
-- [ ] L2 **seen** Backspace at the start of an item glues it to the item above
-- [ ] L3 `- `, `* `, `1. `, `a) ` at line start create a list; undo gives the characters back
-- [ ] L4 Bullet button and number button are separate, each toggles on and off and shows state
-- [ ] L5 Choose bullet symbol and number format (1. 1) a) A. i. I.) and multilevel legal numbering 1.1.1
-- [ ] L6 Tab and Shift+Tab change level for one item or the whole selection
-- [ ] L7 Restart at 1, continue previous, start at N
-- [ ] L8 Numbers align and renumber live through edits, splits, tables and pages
-- [ ] L9 **seen** Pasted lists lose their bullets
+- [x] L1 **seen** Enter on an empty item adds another bullet instead of leaving the list
+- [x] L2 **seen** Backspace at the start of an item glues it to the item above
+- [x] L3 `- `, `* `, `1. `, `a) ` at line start create a list; undo gives the characters back
+- [x] L4 Bullet button and number button are separate, each toggles on and off and shows state
+- [x] L5 Choose bullet symbol and number format (1. 1) a) A. i. I.) and multilevel legal numbering 1.1.1
+- [x] L6 Tab and Shift+Tab change level for one item or the whole selection
+- [x] L7 Restart at 1, continue previous, start at N
+- [x] L8 Numbers align and renumber live through edits, splits, tables and pages
+- [x] L9 **seen** Pasted lists lose their bullets
 
 ### B · Tables
 
 - [ ] B1 Insert with a hover size grid, caret lands in the first cell, usable paragraph after the table
-- [ ] B2 **seen** Dragging across cells makes a linear text selection; needs a real cell rectangle
-- [ ] B3 **seen** Delete on selected cells does nothing; must clear them
-- [ ] B4 **seen** Merging a block of rows and columns is refused; must merge any rectangle
-- [ ] B5 Split a merged cell; split any cell into rows and columns
+- [x] B2 **seen** Dragging across cells makes a linear text selection; needs a real cell rectangle
+- [x] B3 **seen** Delete on selected cells does nothing; must clear them
+- [x] B4 **seen** Merging a block of rows and columns is refused; must merge any rectangle
+- [x] B5 Split a merged cell; split any cell into rows and columns
 - [ ] B6 Select a row, a column or the table from edge handles
 - [ ] B7 `+` controls between rows and columns add in place
-- [ ] B8 Insert or delete row and column from toolbar, right-click and keyboard, next to merged cells too
-- [ ] B9 **check** Column resize: neighbours share the change, live preview, does not break the table width
-- [ ] B10 Row height drag; table width drag; distribute rows and columns; autofit to content or page
-- [ ] B11 Tab and Shift+Tab move between cells; Tab in the last cell adds a row; arrows leave the table
-- [ ] B12 Cell background, border colour, width, style, per edge, all, none, outside, inside
-- [ ] B13 Cell vertical alignment and cell padding; **seen** default cells have text glued to the top border
-- [ ] B14 Table alignment, indent, header row repeated on each page, row may or may not split
-- [ ] B15 Ready-made looks: plain grid, header band, striped, borderless (signature blocks)
-- [ ] B16 Copy and paste cells, rows, columns and whole tables, also to and from Excel, Word and Docs
+- [x] B8 Insert or delete row and column from toolbar, right-click and keyboard, next to merged cells too
+- [x] B9 **check** Column resize: neighbours share the change, live preview, does not break the table width
+- [x] B10 Row height drag; table width drag; distribute rows and columns; autofit to content or page
+- [x] B11 Tab and Shift+Tab move between cells; Tab in the last cell adds a row; arrows leave the table
+- [x] B12 Cell background, border colour, width, style, per edge, all, none, outside, inside
+- [x] B13 Cell vertical alignment and cell padding; **seen** default cells have text glued to the top border
+- [x] B14 Table alignment, indent, header row repeated on each page, row may or may not split
+- [x] B15 Ready-made looks: plain grid, header band, striped, borderless (signature blocks)
+- [x] B16 Copy and paste cells, rows, columns and whole tables, also to and from Excel, Word and Docs
 - [ ] B17 Nested tables: type, select, resize
 - [ ] B18 **seen** The floating toolbar covers the table being edited
-- [ ] B19 Tables across pages: caret, selection, resizing and cell split all correct on each page
-- [ ] B20 Delete table; Backspace after a table selects it first
+- [x] B19 Tables across pages: caret, selection, resizing and cell split all correct on each page
+- [x] B20 Delete table; Backspace after a table selects it first
 
 ### M · Images
 
-- [ ] M1 Insert from file, paste, and drop, with a visible drop position
+- [x] M1 Insert from file, paste, and drop, with a visible drop position
 - [x] M2 Resize from corners with proportions kept, live preview, size label
 - [x] M3 Alignment and wrap: inline, left, right, centred, behind text, in front of text
-- [ ] M4 Move by drag, inline and floating
+- [x] M4 Move by drag, inline and floating
 - [ ] M5 Exact size, replace image, alt text, reset size, delete, rotate
 - [x] M6 Undo and redo restore the image itself
 - [x] M7 Large photos are scaled down to fit the text area
@@ -220,11 +220,11 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 
 ### V · Clipboard
 
-- [ ] V1 **seen** Copy puts only plain text on the clipboard; add HTML and docier's own format
-- [ ] V2 **seen** Paste drops the space between differently formatted words
-- [ ] V3 Paste from Word, Google Docs, Excel and web pages keeps structure and sane styling
-- [ ] V4 Paste without formatting; paste in a cell; paste a table into a table
-- [ ] V5 Cut, copy and paste from the menu work, not only from the keyboard
+- [x] V1 **seen** Copy puts only plain text on the clipboard; add HTML and docier's own format
+- [x] V2 **seen** Paste drops the space between differently formatted words
+- [x] V3 Paste from Word, Google Docs, Excel and web pages keeps structure and sane styling
+- [x] V4 Paste without formatting; paste in a cell; paste a table into a table
+- [x] V5 Cut, copy and paste from the menu work, not only from the keyboard
 
 ### U · Interface
 
@@ -351,3 +351,6 @@ uncommitted change that builds only from git tags, so check which trigger dev us
 - 2026-12-13 — Pictures rewritten (`edit/picture/*`, `edit/areas/picture.ts`). Driven in Chromium: paste, live
   resize with a size label, five wrap modes, free drag with snap guides, align, replace, undo and redo, delete,
   a logo in the header. Left: M1 file drop, M4 inline drag, M5 rotate button and exact-size panel, M8.
+- **Clipboard rebuilt.** Copy writes docier's own format, HTML and plain text; tables, cells, lists, links, pictures and styles survive, also between documents. Paste reads Word, Google Docs, Excel and web HTML, fills table cells, replaces the selection and leaves the caret after the content. Menu copy and paste work. Driven in Chromium with the real system clipboard.
+- **Tables re-checked after Daniel's note on wrapping, page growth and sizing.** New tables have fixed columns, so a long word wraps instead of squeezing the neighbours. A table grown to 62 rows and a cell taller than a page both flow with nothing outside the page; columns added, removed and dragged on page two keep every page in step. Lines land on whole pixels.
+- Found on the way: Ctrl+End did nothing after select all; arrows, Home and End only collapsed a selection; Ctrl+A stopped at the cell; lists ignored "no space between paragraphs of the same style".
