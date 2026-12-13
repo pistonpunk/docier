@@ -202,6 +202,7 @@ export const listbox = <T>(options: ListOptions<T>): HTMLElement => {
 };
 
 export interface SelectOptions<T> extends Omit<ListOptions<T>, 'pick'> {
+  readonly opening?: (() => void) | undefined;
   readonly placeholder?: string | undefined;
   readonly class?: string | undefined;
   readonly change: (value: T) => void;
@@ -239,6 +240,7 @@ export const select = <T>(ui: Ui, options: SelectOptions<T>): SelectControl<T> =
       ui.layers.closeAll(true);
       return;
     }
+    options.opening?.();
     const layer = ui.layers.open(
       listbox({
         ...options,

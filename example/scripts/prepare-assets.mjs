@@ -27,12 +27,20 @@ const MONO = [
   'DejaVuSansMono-BoldOblique.ttf',
 ];
 
-const WANTED = [...SANS, ...SERIF, ...MONO];
+const STYLES = ['Regular', 'Bold', 'Italic', 'BoldItalic'];
+const OFFICE = ['Carlito', 'Caladea', 'LiberationSans', 'LiberationSerif', 'LiberationMono'].flatMap((name) =>
+  STYLES.map((style) => `${name}-${style}.ttf`),
+);
+
+const WANTED = [...SANS, ...SERIF, ...MONO, ...OFFICE];
 
 const CANDIDATE_DIRS = [
   process.env.DOCIER_FONT_DIR,
   '/usr/share/fonts/truetype/dejavu',
   '/usr/share/fonts/dejavu',
+  '/usr/share/fonts/truetype/crosextra',
+  '/usr/share/fonts/truetype/liberation',
+  '/usr/share/fonts/truetype/liberation2',
   '/usr/local/share/fonts',
   join(exampleRoot, 'fonts-src'),
 ].filter((candidate) => typeof candidate === 'string' && candidate !== '');
@@ -80,7 +88,7 @@ for (const file of WANTED) {
 }
 console.log(
   missing.length === 0
-    ? `fonts: copied all ${String(WANTED.length)} DejaVu faces into public/fonts/`
+    ? `fonts: copied all ${String(WANTED.length)} faces into public/fonts/`
     : `fonts: copied ${String(WANTED.length - missing.length)}/${String(WANTED.length)} faces; MISSING ${missing.join(', ')}`,
 );
 if (missing.length > 0) {

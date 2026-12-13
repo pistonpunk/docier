@@ -9,6 +9,16 @@ export * as measure from './measure/index.js';
 export type { FontFaceSpec, FontMeasurerOptions } from './measure/index.js';
 export { createFontMeasurer } from './measure/index.js';
 
+export { OPEN_FONTS, createFontLibrary } from './fonts/index.js';
+export type {
+  FontFamilySource,
+  FontFiles,
+  FontKind,
+  FontLibrary,
+  FontLibraryOptions,
+  FontWanted,
+} from './fonts/index.js';
+
 export { createEditor, editorHandleFor } from './api/editor.js';
 export { createBlankDocument } from './api/blank.js';
 export type { BlankDocumentOptions } from './api/blank.js';

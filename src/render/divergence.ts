@@ -582,7 +582,7 @@ export const detectDivergence = (
     } else {
       skip('segmentCountMismatch');
     }
-    if (found.length > 1 || needsSegmentation(run, paint)) {
+    if (found.length > 1 || needsSegmentation(line, run)) {
       skip('segmentedRunAdvance');
       return;
     }

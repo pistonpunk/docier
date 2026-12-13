@@ -39,6 +39,8 @@ interface ParsedFace {
   readonly glyphs: Map<number, number>;
 }
 
+const parsed = new WeakMap<Uint8Array, ParsedFace>();
+
 const styleKey = (bold: boolean, italic: boolean): string =>
   `${bold ? 'b' : ''}${italic ? 'i' : ''}`;
 
@@ -68,7 +70,6 @@ export const createFontMeasurer = (options: FontMeasurerOptions): TextMeasurer =
   }
   const primary = families.get(options.fallbackFamily?.toLowerCase() ?? '') ?? first;
 
-  const parsed = new WeakMap<Uint8Array, ParsedFace>();
   const faceOf = (spec: FontFaceSpec): ParsedFace => {
     const cached = parsed.get(spec.bytes);
     if (cached !== undefined) return cached;

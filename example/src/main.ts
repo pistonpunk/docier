@@ -1,22 +1,14 @@
 import './styles.css';
 
-import { createBlankDocument, createEditor, packageImageProvider } from 'docier';
+import { createBlankDocument, createEditor, createFontLibrary, packageImageProvider } from 'docier';
 import { mountInterface } from 'docier/ui';
 import type { InterfaceHandle, InterfaceMode } from 'docier/ui';
 import { demoCatalogue } from './template.js';
 import type { Diagnostic, EditorHandle, LayoutEnd } from 'docier';
 import { exportPdf } from 'docier/pdf';
-import type { TextMeasurer } from 'docier/layout';
-import {
-  DEFAULT_FONT_ALIASES,
-  DETERMINISTIC_SANS,
-  createDeterministicMeasurer,
-  createFontMeasurer,
-} from 'docier/layout';
 
 import { createPanel } from './diagnostics';
 import type { Severity } from './diagnostics';
-import { buildFontPlan, loadFonts, registerScreenFonts } from './fonts';
 
 const checking = new URLSearchParams(location.search).has('check');
 
@@ -71,36 +63,7 @@ const busy = (id: string, value: boolean): void => {
   if (element instanceof HTMLButtonElement) element.setAttribute('aria-busy', String(value));
 };
 
-const fontAliases: readonly string[] = [...DEFAULT_FONT_ALIASES, DETERMINISTIC_SANS.family, 'Symbol'];
-
-const fonts = await loadFonts();
-const plan = buildFontPlan(fonts, fontAliases);
-
-registerScreenFonts(fonts, fontAliases);
-
-panel.add({
-  code: 'host.fonts',
-  severity: plan.screenFamilies.length === 0 ? 'error' : 'info',
-  message: plan.report,
-  detail: 'A host must answer every document family name with real font bytes; see the notes panel for what the engine expects.',
-  source: 'example/src/fonts.ts',
-});
-
-const measurer: TextMeasurer =
-  plan.faces.length === 0
-    ? createDeterministicMeasurer()
-    : createFontMeasurer({ faces: plan.faces, fallbackFamily: 'DejaVu Sans' });
-
-panel.add({
-  code: 'host.measurer',
-  severity: plan.faces.length === 0 ? 'error' : 'info',
-  message: `layout and PDF measure with ${measurer.id} over ${String(plan.faces.length)} face(s)`,
-  detail:
-    plan.faces.length === 0
-      ? 'no font bytes reached the measurer, so the built-in advance model is in use and runs will not match the painted text'
-      : 'the measured widths come from the same bytes the screen @font-face rules serve, so layout slots and painted runs agree',
-  source: 'example/src/main.ts',
-});
+const fonts = createFontLibrary({ base: 'fonts/' });
 
 const templateMode = new URLSearchParams(location.search).has('template');
 
@@ -110,7 +73,7 @@ try {
     host,
     {
       ui: { chrome: 'full', ariaLabel: 'docier demo document' },
-      layout: { measurer },
+      layout: { fonts },
       document: { docId: 'docier-demo', autoFocus: true },
       tokenization: { enabled: templateMode },
       permissions: { readOnly: false, allow: [], regionEnforcement: false },
@@ -331,8 +294,8 @@ const exportPdfNow = async (): Promise<void> => {
     const source = handle.document;
     const result = await exportPdf(layout, {
       ...(source === undefined ? {} : { imageProvider: await packageImageProvider(source) }),
-      fontProvider: plan.provider,
-      measurer,
+      fontProvider: fonts.provide,
+      ...(fonts.measurer === undefined ? {} : { measurer: fonts.measurer }),
       fontMissing: 'fallback',
       metadata: { title: 'docier demo export', creator: 'docier example' },
       onProgress: (progress) => {
@@ -472,8 +435,8 @@ const pdfBytes = async (): Promise<Uint8Array> => {
   if (layout === undefined || source === undefined) throw new Error('no document');
   const result = await exportPdf(layout, {
     imageProvider: await packageImageProvider(source),
-    fontProvider: plan.provider,
-    measurer,
+    fontProvider: fonts.provide,
+    ...(fonts.measurer === undefined ? {} : { measurer: fonts.measurer }),
     fontMissing: 'fallback',
   });
   return result.bytes;
@@ -482,8 +445,7 @@ const pdfBytes = async (): Promise<Uint8Array> => {
 (window as unknown as { docierDemo?: unknown }).docierDemo = {
   handle,
   chrome,
-  measurer,
-  plan,
+  fonts,
   blank: (body?: string) => createBlankDocument(body === undefined ? {} : { body }),
   pdf: pdfBytes,
 };

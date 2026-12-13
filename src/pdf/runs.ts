@@ -158,6 +158,8 @@ export const paintRun = (run: LineRun, paint: RunPaint, context: RunPaintContext
   content.fillRgb(textRgb(paint.color));
   content.beginText();
   content.setFont(slot.name, pdfLength(paint.size));
+  const narrowing = paint.characterScale / 100;
+  if (narrowing !== 1) content.setTextScale(paint.characterScale);
   for (const segment of segments) {
     content.setTextAt(pdfX(frame, segment.x), baseline);
     for (const atom of atomsOfSegment(line, run, segment)) {
@@ -193,7 +195,10 @@ export const paintRun = (run: LineRun, paint: RunPaint, context: RunPaintContext
         });
       }
       const ordered = drawnOrder(plan, atom.text, atom.rightToLeft === true);
-      content.showGlyphs(ordered.glyphs, ordered.adjustments);
+      content.showGlyphs(
+        ordered.glyphs,
+        narrowing === 1 ? ordered.adjustments : ordered.adjustments.map((value) => value / narrowing),
+      );
     }
   }
   content.endText();

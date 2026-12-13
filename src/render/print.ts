@@ -171,6 +171,30 @@ const diagnosticsOf = (
   return diagnostics;
 };
 
+const PATH_ATTRIBUTE = 'data-docier-print-path';
+
+const ISOLATION = `@media print {
+${`[${PATH_ATTRIBUTE}]`.repeat(4)} { display: block !important; position: static !important; width: auto !important; height: auto !important; min-height: 0 !important; max-width: none !important; max-height: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; overflow: visible !important; transform: none !important; contain: none !important; background: none !important; }
+[${PATH_ATTRIBUTE}] > :not([${PATH_ATTRIBUTE}]):not([${PATH_ATTRIBUTE}-end]) { display: none !important; }
+}`;
+
+const isolate = (root: HTMLElement): (() => void) => {
+  const marked: Element[] = [];
+  const style = root.ownerDocument.createElement('style');
+  style.textContent = ISOLATION;
+  root.ownerDocument.head.append(style);
+  root.setAttribute(`${PATH_ATTRIBUTE}-end`, '');
+  for (let node = root.parentElement; node !== null; node = node.parentElement) {
+    node.setAttribute(PATH_ATTRIBUTE, '');
+    marked.push(node);
+  }
+  return () => {
+    style.remove();
+    root.removeAttribute(`${PATH_ATTRIBUTE}-end`);
+    for (const node of marked) node.removeAttribute(PATH_ATTRIBUTE);
+  };
+};
+
 export const beginPrint = (
   rendered: RenderedDocument,
   options: PrintOptions = {},
@@ -182,6 +206,7 @@ export const beginPrint = (
   style.setAttribute(ATTR.printStyle, '');
   style.textContent = plan.css;
   owner.head.appendChild(style);
+  const release = options.preview === true ? undefined : isolate(rendered.root);
   const zoom = rendered.zoom;
   rendered.setZoom(1);
   const print = options.print ?? ((target: Window): void => target.print());
@@ -195,6 +220,7 @@ export const beginPrint = (
     listening?.removeEventListener('afterprint', end);
     listening = null;
     style.remove();
+    release?.();
     rendered.setZoom(zoom);
   };
   const session: PrintSession = {

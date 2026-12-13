@@ -115,8 +115,6 @@ describe('the paint coordinate contract', () => {
       'display',
       'float',
       'gap',
-      'letter-spacing',
-      'word-spacing',
       'text-indent',
       'vertical-align',
       'columns',

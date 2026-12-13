@@ -17,6 +17,7 @@ export interface Ui {
   readonly layers: Layers;
   readonly language: Language;
   readonly fonts: readonly FontChoice[];
+  previewFonts(): void;
   readonly template: boolean;
   unit: LengthUnit;
   painting: boolean;

@@ -1,5 +1,6 @@
 import type { DocPos, DocRange, LayoutOptions, LayoutResult } from '../layout/index.js';
-import { docPos } from '../layout/index.js';
+import { docPos, layoutDocument } from '../layout/index.js';
+import type { FontWanted } from '../fonts/index.js';
 import type { Mp } from '../units/index.js';
 import { fromCssPx, mp } from '../units/index.js';
 import type { XmlNode } from '../ooxml/xml/index.js';
@@ -1040,6 +1041,7 @@ export const createEditor = (
           durationMs: layoutMs ?? 0,
           pages: activeSession.layout.pages.length,
         });
+        void settleFonts();
       } else if (selectionMoved) {
         if (active.id === 'docier.command.edit.selectAll') input?.refresh();
         else input?.reveal();
@@ -1243,7 +1245,7 @@ export const createEditor = (
   };
 
   const layoutOptions = (): LayoutOptions => {
-    const measurer = settings.layout.measurer;
+    const measurer = settings.layout.measurer ?? settings.layout.fonts?.measurer;
     return {
       ...(measurer === undefined ? {} : { measurer }),
       ...(flowWidth === undefined ? {} : { flowWidth }),
@@ -1255,6 +1257,50 @@ export const createEditor = (
   const markerNames: MarkerNames = {
     nameOf: (key) => book.nameOf(key),
     kindOf: (key) => (book.entryOf(key)?.type === 'image' ? 'image' : 'field'),
+  };
+
+  let fontsSettled = new Set<string>();
+
+  const newFontsIn = (layout: LayoutResult): readonly FontWanted[] => {
+    const found: FontWanted[] = [];
+    for (const { family, requestedFamily, bold, italic } of layout.paint) {
+      for (const name of new Set([family, requestedFamily])) {
+        const key = `${name}|${String(bold)}|${String(italic)}`;
+        if (fontsSettled.has(key)) continue;
+        fontsSettled.add(key);
+        found.push({ family: name, bold, italic });
+      }
+    }
+    return found;
+  };
+
+  const prepareFonts = async (loaded: DocumentModel): Promise<void> => {
+    const library = settings.layout.fonts;
+    if (library === undefined) return;
+    fontsSettled = new Set();
+    await library.load([]);
+    await library.load(newFontsIn(layoutDocument(loaded, layoutOptions())));
+  };
+
+  const settleFonts = async (): Promise<void> => {
+    const library = settings.layout.fonts;
+    const owner = session;
+    if (library === undefined || owner === undefined) return;
+    const wanted = newFontsIn(owner.layout);
+    if (wanted.length === 0) return;
+    await library.load(wanted);
+    if (destroyed || session !== owner || owner.layoutOptions.measurer === layoutOptions().measurer) return;
+    const started = performance.now();
+    owner.setLayoutOptions(layoutOptions());
+    owner.relayout();
+    paint();
+    bus.bus.emit('docier:render:layoutend', {
+      ...envelope(),
+      transactionId: 'docier.fonts',
+      result: owner.layout,
+      durationMs: performance.now() - started,
+      pages: owner.layout.pages.length,
+    });
   };
 
   const mountSession = (): void => {
@@ -1294,6 +1340,8 @@ export const createEditor = (
       const loaded = await resolveModel(source);
       if (destroyed) return;
       if (settings.tokenization.enabled) prepareTemplate(loaded, markerNames);
+      await prepareFonts(loaded);
+      if (destroyed) return;
       mountDocument(loaded);
       resolveReady();
     } catch (cause) {
@@ -1543,6 +1591,7 @@ export const createEditor = (
     if (isDocumentModel(options.document)) {
       mountDocument(options.document);
       resolveReady();
+      void settleFonts();
     } else {
       void load(options.document);
     }

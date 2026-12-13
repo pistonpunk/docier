@@ -4,11 +4,9 @@
 
 FROM node:22-bookworm-slim AS build
 
-# The engine's default measurer carries DejaVu's metrics, so DejaVu is the only family whose
-# ascent/descent/lineGap agree with the face id the layout records. fonts-dejavu-extra carries the
-# oblique and bold-oblique faces, which fonts-dejavu-core does not.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-dejavu-extra \
+       fonts-liberation fonts-crosextra-carlito fonts-crosextra-caladea \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /repo

@@ -28,6 +28,7 @@ export const PAINT_ONLY_PROPERTIES: ReadonlySet<string> = new Set([
   'font-weight',
   'height',
   'left',
+  'letter-spacing',
   'line-height',
   'opacity',
   'outline',
@@ -56,6 +57,7 @@ export const PAINT_ONLY_PROPERTIES: ReadonlySet<string> = new Set([
   'visibility',
   'white-space',
   'width',
+  'word-spacing',
   'z-index',
   ...BORDER_SIDES.flatMap((side) => [
     `border-${side}-color`,

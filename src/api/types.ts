@@ -1,3 +1,4 @@
+import type { FontLibrary } from '../fonts/index.js';
 import type { DocPos, LayoutResult, StoryId, TextMeasurer } from '../layout/index.js';
 import type { DocumentModel } from '../model/index.js';
 import type { DocxPackage } from '../ooxml/package.js';
@@ -498,7 +499,7 @@ export interface DebugConfig {
 }
 
 export interface LayoutConfig {
-  readonly fonts: readonly string[];
+  readonly fonts?: FontLibrary;
   readonly compatibility: Readonly<Record<string, string>>;
   readonly extensions: Readonly<Record<string, string>>;
   readonly measurer?: TextMeasurer;

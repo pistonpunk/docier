@@ -3,3 +3,6 @@ dist
 *.tsbuildinfo
 .DS_Store
 example/dist*/
+example/public/fonts/Car*.ttf
+example/public/fonts/Cal*.ttf
+example/public/fonts/Liberation*.ttf

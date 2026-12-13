@@ -126,6 +126,10 @@ export class ContentStream {
     this.parts.push(`/${name} ${formatNumber(size)} Tf`);
   }
 
+  setTextScale(percent: number): void {
+    this.parts.push(`${formatNumber(percent)} Tz`);
+  }
+
   setTextAt(x: number, y: number): void {
     this.parts.push(`1 0 0 1 ${formatNumber(x)} ${formatNumber(y)} Tm`);
   }

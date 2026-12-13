@@ -8,7 +8,7 @@ import type { BreakLine, LineBand } from './breaking.js';
 import { greedyBreaker } from './breaking.js';
 import type { LineGeometry, PlacedAtom } from './line-geometry.js';
 import { geometryOfPlaced, lineEndOf, placeAtoms } from './line-geometry.js';
-import { justifyPlaced, shiftPlaced } from './justify.js';
+import { justifyPlaced, shiftPlaced, stretchableCount } from './justify.js';
 import type { ParagraphFormat } from './format.js';
 import type { AnchorAlign, ForcedBreak } from './types.js';
 
@@ -20,6 +20,7 @@ export interface LaidLine {
   readonly prefix: readonly PlacedAtom[];
   readonly geometry: LineGeometry;
   readonly justified: boolean;
+  readonly stretch: number;
   readonly breakAfter: ForcedBreak;
   readonly textOrigin: Mp;
   readonly lead: Mp;
@@ -247,6 +248,7 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
       extra > 0 &&
       line.forced === 'none' &&
       (!last || format.justification === 'distribute');
+    const spaces = stretchableCount(placed);
     if (stretches) placed = justifyPlaced(placed, extra);
 
     let alignmentShift = mp(0);
@@ -282,6 +284,7 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
       lead: mp(0),
       trail: mp(0),
       justified: stretches,
+      stretch: stretches ? extra / Math.max(1, spaces) : 0,
       breakAfter: line.forced,
       textOrigin: mp(lineOrigin + alignmentShift),
     });

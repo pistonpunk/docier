@@ -374,6 +374,7 @@ export const createToolbar = (ui: Ui, hooks: ToolbarHooks): Toolbar => {
     search: ui.t('searchFonts'),
     empty: ui.t('nothingFound'),
     class: 'dx-bare dx-font-select',
+    opening: ui.previewFonts,
     change: (family) => void ui.run('format.setFontFamily', { fontFamily: family }),
   });
   let fontKey = '';

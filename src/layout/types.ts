@@ -221,6 +221,7 @@ export interface LineFragment {
   readonly runs: readonly LineRun[];
   readonly caretStops: readonly CaretStop[];
   readonly justified: boolean;
+  readonly stretch: number;
   readonly bidiLevels: readonly number[];
   readonly breakAfter: ForcedBreak;
   readonly marks: readonly LineMark[];

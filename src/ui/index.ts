@@ -108,7 +108,10 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
     layers,
     language,
     template: mode === 'template',
-    fonts: (options.fonts ?? DEFAULT_FONTS).map((font) => (typeof font === 'string' ? { family: font } : font)),
+    previewFonts: () => {
+      void handle.config.layout.fonts?.load(ui.fonts.map(({ family }) => ({ family, bold: false, italic: false })));
+    },
+    fonts: (options.fonts ?? handle.config.layout.fonts?.offered ?? DEFAULT_FONTS).map((font) => (typeof font === 'string' ? { family: font } : font)),
     unit: options.unit ?? 'cm',
     painting: false,
     get zoom(): number {

@@ -19,35 +19,68 @@ export interface Segment {
   readonly width: Mp;
   readonly text: string;
   readonly size: Mp;
+  readonly wordSpacing: number;
 }
 
 const atomIsPainted = (kind: AtomKind): boolean => PAINTED_ATOM_KINDS.has(kind);
 
-export const needsSegmentation = (run: LineRun, paint: RunPaint): boolean =>
-  run.text.includes('\t') || paint.characterSpacing !== 0 || paint.characterScale !== 100;
+const SPACE_PAIR = /[ \u00a0]{2}/;
+
+export const needsSegmentation = (line: LineFragment, run: LineRun): boolean =>
+  run.text.includes('\t') || (line.stretch !== 0 && SPACE_PAIR.test(run.text));
+
+interface OpenSegment {
+  readonly x: Mp;
+  readonly end: Mp;
+  readonly text: string;
+  readonly size: Mp;
+  readonly wordSpacing: number | undefined;
+}
 
 export const segmentsOf = (line: LineFragment, run: LineRun, paint: RunPaint): readonly Segment[] => {
-  if (!needsSegmentation(run, paint)) {
-    return [{ x: run.x, width: run.width, text: run.text, size: paint.size }];
-  }
+  const whole = { x: run.x, width: run.width, text: run.text, size: paint.size, wordSpacing: line.stretch };
+  if (!needsSegmentation(line, run)) return [whole];
   const segments: Segment[] = [];
-  let current: { x: Mp; end: Mp; text: string; size: Mp } | undefined;
+  const close = (open: OpenSegment | undefined): void => {
+    if (open === undefined || open.text === '') return;
+    const { x, end, text, size, wordSpacing } = open;
+    segments.push({ x, width: mp(end - x), text, size, wordSpacing: wordSpacing ?? 0 });
+  };
+  let current: OpenSegment | undefined;
   for (const atom of line.atoms) {
     if (atom.source.start < run.source.start || atom.source.end > run.source.end) continue;
     if (!atomIsPainted(atom.kind) || atom.text === '') continue;
-    if (current !== undefined && atom.x === current.end && atom.size === current.size) {
-      current = { end: mp(atom.x + atom.width), x: current.x, text: current.text + atom.text, size: current.size };
+    const end = mp(atom.x + atom.width);
+    const spacing = atom.kind === 'space' ? line.stretch / atom.text.length : undefined;
+    if (
+      current !== undefined &&
+      atom.x === current.end &&
+      atom.size === current.size &&
+      (spacing === undefined || current.wordSpacing === undefined || spacing === current.wordSpacing)
+    ) {
+      current = { ...current, end, text: current.text + atom.text, wordSpacing: current.wordSpacing ?? spacing };
       continue;
     }
-    if (current !== undefined && current.text !== '') {
-      segments.push({ x: current.x, width: mp(current.end - current.x), text: current.text, size: current.size });
-    }
-    current = { x: atom.x, end: mp(atom.x + atom.width), text: atom.text, size: atom.size };
+    close(current);
+    current = { x: atom.x, end, text: atom.text, size: atom.size, wordSpacing: spacing };
   }
-  if (current !== undefined && current.text !== '') {
-    segments.push({ x: current.x, width: mp(current.end - current.x), text: current.text, size: current.size });
-  }
-  return segments.length === 0 ? [{ x: run.x, width: run.width, text: run.text, size: paint.size }] : segments;
+  close(current);
+  return segments.length === 0 ? [whole] : segments;
+};
+
+const spacingStyle = (
+  paint: RunPaint,
+  segment: Segment,
+  scale: PaintScale,
+): Readonly<Record<string, string>> => {
+  const stretch = paint.characterScale / 100;
+  const letters = paint.characterSpacing / stretch;
+  const words = segment.wordSpacing / stretch;
+  return {
+    ...(letters === 0 ? {} : { 'letter-spacing': `${String(scale.px(mp(letters)))}px` }),
+    ...(words === 0 ? {} : { 'word-spacing': `${String(scale.px(mp(words)))}px` }),
+    ...(stretch === 1 ? {} : { transform: `scaleX(${String(stretch)})`, 'transform-origin': '0 0' }),
+  };
 };
 
 export interface LinePaintInput {
@@ -121,6 +154,7 @@ export const paintLine = (parent: HTMLElement, input: LinePaintInput): void => {
           runStyle(paint, spec, {
             'line-height': formatPx(scale.px(height)),
             'background-color': 'transparent',
+            ...spacingStyle(paint, segment, scale),
             ...(link === undefined
               ? {}
               : {

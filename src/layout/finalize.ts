@@ -343,6 +343,7 @@ const buildLines = (request: BlockFragmentRequest, tops: readonly Mp[]): BuiltLi
       runs,
       caretStops: stops,
       justified: line.justified,
+      stretch: line.stretch,
       bidiLevels: [],
       breakAfter: line.breakAfter,
       marks,

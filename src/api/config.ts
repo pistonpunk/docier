@@ -40,7 +40,7 @@ export const defaultConfig = (): EditorConfig => ({
   maxInstancesPerPage: DEFAULT_MAX_INSTANCES_PER_PAGE,
   units: { imageDpi: 96 },
   images: { maxPixels: 32_000_000, compression: { quality: 0.85 } },
-  layout: { fonts: [], compatibility: {}, extensions: {} },
+  layout: { compatibility: {}, extensions: {} },
   transport: {},
 });
 
@@ -89,7 +89,7 @@ interface FieldTable {
 }
 
 const LAYOUT_SHAPE: FieldTable = {
-  fonts: 'array',
+  fonts: 'value',
   compatibility: 'object',
   extensions: 'object',
   measurer: 'value',
