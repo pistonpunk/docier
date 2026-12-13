@@ -203,3 +203,40 @@ test('M8 an image placeholder keeps the chosen width when it is filled', async (
   expect(Math.round(box?.width ?? 0)).toBe(Math.round((40 / 25.4) * 96));
   expect(Math.round(box?.height ?? 0)).toBe(Math.round((40 / 25.4) * 96));
 });
+
+test('K11 the form follows values set by the page, keeps automatic fields closed and takes a picture', async ({ editor }) => {
+  await editor.open(paragraph('{{first_name}} {{company_name}} {{company_logo}}'), `${TEMPLATE}&mode=fill`);
+  const input = (name: string) => editor.page.locator('.dx-fill-field', { hasText: name }).locator('input');
+  await input('First name').fill('Ana');
+  await editor.page.evaluate(() => {
+    const { placeholders } = window.docierDemo.handle as unknown as {
+      placeholders: { settings: { catalogue: { tokens: { key: string }[] } }; update(next: unknown): void };
+    };
+    const { catalogue } = placeholders.settings;
+    placeholders.update({
+      data: { first_name: 'Ion' },
+      catalogue: {
+        ...catalogue,
+        tokens: catalogue.tokens.map((entry) => (entry.key === 'company_name' ? { ...entry, readOnly: true } : entry)),
+      },
+    });
+  });
+  await editor.settle(200);
+  await expect(input('First name')).toHaveValue('Ion');
+  await expect(input('Company name')).toBeDisabled();
+  await expect(editor.page.locator('.dx-fill-progress')).toHaveText('2 of 3 filled');
+  const choosing = editor.page.waitForEvent('filechooser');
+  await editor.page.locator('.dx-fill-image button').click();
+  await (await choosing).setFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC',
+      'base64',
+    ),
+  });
+  await expect(editor.page.locator('.dx-fill-progress')).toHaveText('3 of 3 filled');
+  await expect(editor.page.locator('.docier-pages img').first()).toBeVisible();
+  await editor.page.locator('.dx-fill-image button').last().click();
+  await expect(editor.page.locator('.dx-fill-progress')).toHaveText('2 of 3 filled');
+});

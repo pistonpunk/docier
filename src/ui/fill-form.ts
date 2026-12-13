@@ -1,9 +1,10 @@
 import type { Placeholder } from '../edit/placeholders/list.js';
 import type { TokenCatalogueEntry } from '../tokens/types.js';
-import { hasValue } from '../tokens/values.js';
+import { hasValue, imageValueOf } from '../tokens/values.js';
 import type { Ui } from './context.js';
 import { button, checkbox } from './controls.js';
 import { el, setText, toggleAttribute } from './dom.js';
+import { readImage } from './image.js';
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -17,6 +18,7 @@ interface Asked {
   readonly name: string;
   readonly type: Placeholder['type'];
   readonly loop: TokenCatalogueEntry | undefined;
+  readonly readOnly: boolean;
   readonly chips: readonly Placeholder[];
 }
 
@@ -32,7 +34,7 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
     text: ui.t('nextMissing'),
     icon: 'down',
     run: () => {
-      const empty = fields.find((entry) => !hasValue(valueOf(entry.key)));
+      const empty = fields.find(isMissing);
       inputs.get(empty?.key ?? '')?.focus();
     },
   });
@@ -46,18 +48,21 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
   );
   let fields: readonly Asked[] = [];
   let shape = '';
+  let shown: Row = placeholders.settings.data;
   const inputs = new Map<string, HTMLElement>();
   const marks = new Map<string, HTMLElement>();
 
+  const isMissing = (entry: Asked): boolean => !entry.readOnly && !hasValue(valueOf(entry.key));
   const valueOf = (key: string): unknown => placeholders.settings.data[key];
   const write = (key: string, value: unknown): void => {
     const data = { ...placeholders.settings.data, [key]: value };
+    shown = data;
     placeholders.update({ data, mode: 'data' });
     onData?.(data);
     status();
   };
   const status = (): void => {
-    const filled = fields.filter((entry) => hasValue(valueOf(entry.key))).length;
+    const filled = fields.filter((entry) => !isMissing(entry)).length;
     head.hidden = fields.length === 0;
     track.hidden = fields.length === 0;
     setText(progress, ui.t('filledOf', { filled, total: fields.length }));
@@ -65,7 +70,7 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
     nextMissing.hidden = filled === fields.length;
     for (const entry of fields) {
       const mark = marks.get(entry.key);
-      if (mark !== undefined) toggleAttribute(mark, 'data-empty', !hasValue(valueOf(entry.key)));
+      if (mark !== undefined) toggleAttribute(mark, 'data-empty', isMissing(entry));
     }
   };
   const point = (entry: Asked): void => {
@@ -91,6 +96,53 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
     input.value = text;
     input.addEventListener('input', () => change(input.value));
     return input;
+  };
+
+  const imageEditor = (entry: Asked): HTMLElement => {
+    const box = el('div', { class: 'dx-fill-image' });
+    const draw = (): void => {
+      const source = imageValueOf(valueOf(entry.key))?.source;
+      const uri = source?.kind === 'dataUri' ? source.uri : undefined;
+      const blob = source?.kind === 'blob' ? source : undefined;
+      const url =
+        blob === undefined ? uri : URL.createObjectURL(new Blob([blob.blob as BlobPart], { type: blob.mimeType }));
+      const picture = url === undefined ? undefined : el('img', { src: url, alt: entry.name });
+      if (blob !== undefined) picture?.addEventListener('load', () => URL.revokeObjectURL(url ?? ''));
+      const choose = button({
+        label: ui.t(source === undefined ? 'chooseImage' : 'replaceImage'),
+        text: ui.t(source === undefined ? 'chooseImage' : 'replaceImage'),
+        icon: 'image',
+        run: () => {
+          void readImage(ui).then((image) => {
+            if (image === undefined) return;
+            write(entry.key, {
+              kind: 'image',
+              source: { kind: 'blob', blob: image.bytes, mimeType: image.contentType },
+            });
+            draw();
+          });
+        },
+      });
+      inputs.set(entry.key, choose);
+      box.replaceChildren(
+        ...[
+          picture,
+          !entry.readOnly && choose,
+          !entry.readOnly &&
+            source !== undefined &&
+            button({
+              icon: 'trash',
+              label: ui.t('deleteImage'),
+              run: () => {
+                write(entry.key, undefined);
+                draw();
+              },
+            }),
+        ].filter((node) => node !== undefined && node !== false),
+      );
+    };
+    draw();
+    return box;
   };
 
   const rowsEditor = (entry: Asked): HTMLElement => {
@@ -157,13 +209,14 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
     const inside = new Set(loops.flatMap((block) => catalogue.get(block.key)?.loop?.fields ?? []));
     const found = new Map<string, Asked & { readonly at: number }>();
     for (const chip of placeholders.list()) {
-      if (chip.kind === 'image' || (inside.has(chip.key) && chip.repeatedBy !== undefined)) continue;
+      if (inside.has(chip.key) && chip.repeatedBy !== undefined) continue;
       const before = found.get(chip.key);
       found.set(chip.key, {
         key: chip.key,
         name: chip.name,
-        type: chip.type,
+        type: chip.kind === 'image' ? 'image' : chip.type,
         loop: undefined,
+        readOnly: catalogue.get(chip.key)?.readOnly === true,
         chips: [...(before?.chips ?? []), chip],
         at: before?.at ?? chip.range.start,
       });
@@ -176,6 +229,7 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
         name: block.name,
         type: entry?.type ?? (block.kind === 'loop' ? 'rows' : 'boolean'),
         loop: entry,
+        readOnly: entry?.readOnly === true,
         chips: [],
         at: block.range.start,
       });
@@ -186,25 +240,40 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
   const refresh = (): void => {
     fields = collect();
     const next = JSON.stringify(fields.map((entry) => [entry.key, entry.name, entry.type]));
-    if (next === shape) {
+    const { data } = placeholders.settings;
+    if (next === shape && data === shown) {
       status();
       return;
     }
     shape = next;
+    shown = data;
     inputs.clear();
     marks.clear();
     body.replaceChildren(
       ...(fields.length === 0 ? [el('p', { class: 'dx-hint', text: ui.t('nothingToFill') })] : []),
       ...fields.map((entry) => {
-        const rows = entry.type === 'rows';
-        const control = rows
-          ? rowsEditor(entry)
-          : inputFor(entry.type, entry.name, valueOf(entry.key), (value) => write(entry.key, value));
-        if (!rows) inputs.set(entry.key, control.matches('input,textarea') ? control : (control.querySelector('input') ?? control));
+        const boxed = entry.type === 'rows' || entry.type === 'image';
+        const control =
+          entry.type === 'rows'
+            ? rowsEditor(entry)
+            : entry.type === 'image'
+              ? imageEditor(entry)
+              : inputFor(entry.type, entry.name, valueOf(entry.key), (value) => write(entry.key, value));
+        if (entry.readOnly) {
+          for (const input of [control, ...control.querySelectorAll('input')]) {
+            if (!(input instanceof HTMLInputElement) && !(input instanceof HTMLTextAreaElement)) continue;
+            input.disabled = true;
+            if (input.value === '' && input.type !== 'checkbox') {
+              input.setAttribute('type', 'text');
+              input.placeholder = ui.t('addedLater');
+            }
+          }
+        }
+        if (!boxed) inputs.set(entry.key, control.matches('input,textarea') ? control : (control.querySelector('input') ?? control));
         const field = el(
-          rows ? 'div' : 'label',
+          boxed ? 'div' : 'label',
           { class: 'dx-fill-field' },
-          (rows || entry.type !== 'boolean') && el('span', { class: 'dx-field-label', text: entry.name }),
+          (boxed || entry.type !== 'boolean') && el('span', { class: 'dx-field-label', text: entry.name }),
           control,
         );
         field.addEventListener('focusin', () => {

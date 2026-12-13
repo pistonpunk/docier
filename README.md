@@ -87,6 +87,15 @@ reason. Shortcuts can be changed or switched off:
 editor.updateConfig({ keyboard: { bindings: { 'Ctrl+M': 'format.bold', 'Ctrl+B': '' } } })
 ```
 
+`editor.changed` is true while there are unsaved edits. When you save, take a checkpoint first and call it once
+the file is stored, so anything typed in between still counts as unsaved:
+
+```ts
+const stored = editor.checkpoint()
+await upload(await editor.document.save())
+stored()
+```
+
 Events are named `docier:<area>:<what happened>`:
 
 ```ts
@@ -150,6 +159,9 @@ import { fillTemplate } from 'docier-web/tokens'
 
 const { bytes, filled, missing, failedImages } = await fillTemplate({ template, catalogue, data, locale: 'ro-RO' })
 ```
+
+In the fill form, a catalogue entry with `readOnly: true` is shown but cannot be changed, for values your own
+system adds later.
 
 A missing value is left empty in the file and listed in `missing`, so you can stop before printing.
 

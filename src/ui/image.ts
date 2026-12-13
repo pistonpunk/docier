@@ -36,7 +36,7 @@ const asPng = async (file: File): Promise<Blob> => {
   }
 };
 
-const readImage = async (
+export const readImage = async (
   ui: Ui,
 ): Promise<{ bytes: Uint8Array; contentType: string; extension: string; name: string } | undefined> => {
   const file = await pickFile(TYPES);

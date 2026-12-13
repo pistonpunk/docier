@@ -39,7 +39,7 @@ export interface History {
   readonly undoDepth: number;
   readonly redoDepth: number;
   readonly savePoint: boolean;
-  markSavePoint(): void;
+  checkpoint(): () => void;
   clear(): void;
   cancel(coalesceKey: string): HistoryEntry | undefined;
   top(): HistoryEntry | undefined;
@@ -122,8 +122,11 @@ export const createHistory = (options: HistoryOptions = {}): History => {
     get savePoint(): boolean {
       return position() === saved;
     },
-    markSavePoint: () => {
-      saved = position();
+    checkpoint: () => {
+      const here = position();
+      return () => {
+        saved = here;
+      };
     },
     cancel: (coalesceKey) => {
       if (undos[undos.length - 1]?.coalesceKey !== coalesceKey) return undefined;

@@ -298,6 +298,9 @@ textarea.dx-input{height:auto;min-height:64px;padding:6px 8px;resize:vertical}
 .dx-fill-fields{flex:1;min-height:0;overflow:auto;padding:4px 12px 16px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
 .dx-fill-field{display:flex;flex-direction:column;gap:4px}
 .dx-fill-field[data-empty]>.dx-field-label::after{content:" •";color:var(--dx-danger)}
+.dx-fill-field .dx-input:disabled{background:var(--dx-hover);color:var(--dx-muted)}
+.dx-fill-image{display:flex;align-items:center;gap:8px}
+.dx-fill-image img{width:56px;height:56px;object-fit:contain;border:1px solid var(--dx-line);border-radius:var(--dx-radius);background:#fff}
 .dx-rows{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .dx-row-card{display:flex;flex-direction:column;gap:8px;padding:8px 10px 10px;border:1px solid var(--dx-line);border-radius:8px}
 .dx-row-card-head{display:flex;align-items:center;justify-content:space-between;font-weight:600}

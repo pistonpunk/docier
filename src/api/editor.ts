@@ -162,6 +162,8 @@ export interface EditorHandle {
   readonly selection: EditSelection;
   readonly document: DocumentModel | undefined;
   readonly revision: number;
+  readonly changed: boolean;
+  checkpoint(): () => void;
   setSelection(anchor: DocPos, focus?: DocPos): void;
   caretGeometry(): CaretGeometry | undefined;
   paragraphIndents(): ParagraphIndents | undefined;
@@ -1330,6 +1332,9 @@ export const createEditor = (
 
   const mountDocument = (loaded: DocumentModel): void => {
     model = loaded;
+    history.clear();
+    marked = { ranges: [], active: -1 };
+    goalX = undefined;
     mountSession();
     state = 'ready';
     bus.bus.emit('docier:ready', { ...envelope(), state });
@@ -1353,7 +1358,7 @@ export const createEditor = (
       mountDocument(loaded);
       resolveReady();
     } catch (cause) {
-      state = 'created';
+      state = session === undefined ? 'created' : 'ready';
       const error =
         cause instanceof DocierError
           ? cause
@@ -1426,6 +1431,16 @@ export const createEditor = (
     },
     get revision(): number {
       return revision;
+    },
+    get changed(): boolean {
+      return session !== undefined && !history.savePoint;
+    },
+    checkpoint: () => {
+      const markSaved = history.checkpoint();
+      return () => {
+        markSaved();
+        bus.bus.emit('docier:history:change', { ...envelope(), transactionId: 'docier.saved', ...historyState() });
+      };
     },
     setSelection: (anchor, focus) => {
       const active = session;

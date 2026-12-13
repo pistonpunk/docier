@@ -38,6 +38,7 @@ export interface TokenCatalogueEntry {
   readonly order?: number;
   readonly type: TokenValueType;
   readonly required?: boolean;
+  readonly readOnly?: boolean;
   readonly sampleValue?: unknown;
   readonly loop?: LoopSpec;
   readonly deprecated?: TokenDeprecation;
