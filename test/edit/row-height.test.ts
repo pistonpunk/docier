@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorHandle } from '../../src/api/editor.js';
 import type { PageFragment } from '../../src/layout/index.js';
-import { rowEdgeInPage } from '../../src/edit/input.js';
+import type { PagePoint } from '../../src/edit/caret.js';
+import { tableEdgeAt } from '../../src/edit/view/table-edges.js';
 import { mp } from '../../src/units/index.js';
 import type { Mp } from '../../src/units/index.js';
 import { bodyOf, disposeEditors, editorOf, paragraphText } from './support.js';
@@ -30,6 +31,11 @@ const caretInFirstCell = async (handle: EditorHandle): Promise<void> => {
 
 const TIGHT = mp(1000) as Mp;
 
+const rowEdgeInPage = (page: PageFragment, point: PagePoint, tolerance: Mp) => {
+  const edge = tableEdgeAt(page.tables, point, tolerance);
+  return edge?.kind === 'row' ? edge : undefined;
+};
+
 describe('finding a row border under the pointer', () => {
   it('finds the bottom edge of a row', async () => {
     const handle = await editorOf(bodyOf(TABLE(2), paragraphText('after')));
@@ -38,7 +44,7 @@ describe('finding a row border under the pointer', () => {
     expect(cell).toBeDefined();
     const edge = rowEdgeInPage(
       page,
-      { x: mp(cell!.box.x + 10), y: mp(cell!.box.y + cell!.box.height) },
+      { x: mp(cell!.box.x + 20000), y: mp(cell!.box.y + cell!.box.height) },
       TIGHT,
     );
     expect(edge).toBeDefined();
@@ -54,7 +60,7 @@ describe('finding a row border under the pointer', () => {
     expect(cell).toBeDefined();
     const edge = rowEdgeInPage(
       page,
-      { x: mp(cell!.box.x + 10), y: mp(cell!.box.y + cell!.box.height) },
+      { x: mp(cell!.box.x + 20000), y: mp(cell!.box.y + cell!.box.height) },
       TIGHT,
     );
     expect(edge?.row).toBe(1);
@@ -66,7 +72,7 @@ describe('finding a row border under the pointer', () => {
     const cell = page.tables[0]?.rows[0]?.cells[0];
     expect(cell).toBeDefined();
     const middle = mp(cell!.box.y + cell!.box.height / 2);
-    expect(rowEdgeInPage(page, { x: mp(cell!.box.x + 10), y: middle }, TIGHT)).toBeUndefined();
+    expect(rowEdgeInPage(page, { x: mp(cell!.box.x + 20000), y: middle }, TIGHT)).toBeUndefined();
   });
 
   it('returns nothing outside the table horizontally', async () => {

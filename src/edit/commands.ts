@@ -10,11 +10,12 @@ import type {
   LayoutInvalidation,
   LocalizedString,
 } from '../api/types.js';
-import type { DocPos } from '../layout/index.js';
+import type { DocPos, DocRange } from '../layout/index.js';
+import type { RunFormatPatch } from './mutation.js';
 import type { Mp } from '../units/index.js';
 import type { TextAffinity } from '../api/types.js';
 import type { EditSelection, SelectionReason } from './selection.js';
-import { rangeAsDocRange, selectionOf } from './selection.js';
+import { selectionOf } from './selection.js';
 import type { EditSession } from './session.js';
 import type { ActionResult } from './actions.js';
 import {
@@ -60,6 +61,8 @@ export interface EditCommandHost {
   readonly loaded: boolean;
   readonly editable: boolean;
   readonly formattable: boolean;
+  readonly typing: RunFormatPatch | undefined;
+  setTyping(patch: RunFormatPatch | undefined): void;
   setSelection(next: EditSelection, reason: SelectionReason, goalX?: Mp | undefined): void;
   undo(): HistoryOutcome | undefined;
   redo(): HistoryOutcome | undefined;
@@ -90,85 +93,13 @@ const CONTAINER_INVALIDATION: LayoutInvalidation = { kind: 'container', story: '
 
 const NO_DOCUMENT: LocalizedString = 'No document is loaded';
 const READ_ONLY: LocalizedString = 'The document is read-only';
-const CROSSES_CELLS: LocalizedString =
-  'The selection crosses a cell boundary; this build edits one cell at a time';
-const CROSSES_STORY: LocalizedString =
-  'The selection crosses between the body and a header or footer; this build edits one story at a time';
-const CELL_EDGE_BACKWARD: LocalizedString =
-  'The caret is at the start of this cell; this build does not delete into the content before it';
-const CELL_EDGE_FORWARD: LocalizedString =
-  'The caret is at the end of this cell; this build does not delete into the content after it';
-const OUT_OF_CELL: LocalizedString =
-  'The paragraph below is outside this cell; this build edits one cell at a time';
-const STORY_EDGE_BACKWARD: LocalizedString =
-  'The caret is at the start of this header, footer or body; this build does not delete into the story before it';
-const STORY_EDGE_FORWARD: LocalizedString =
-  'The caret is at the end of this header, footer or body; this build does not delete into the story after it';
-
 const loadedOnly = (host: EditCommandHost): boolean => host.loaded;
 const editableOnly = (host: EditCommandHost): boolean => host.loaded && host.editable;
 const formattableOnly = (host: EditCommandHost): boolean => host.loaded && host.formattable;
 const hasSelection = (host: EditCommandHost): boolean =>
   (host.selection.anchor as number) !== (host.selection.focus as number);
-const hasFollowingParagraph = (host: EditCommandHost): boolean => {
-  const target = host.session.resolve(host.selection.focus);
-  if (target === undefined) return false;
-  const next = host.session.slots()[target.slot.index + 1];
-  return next !== undefined && next.container === target.slot.container;
-};
-
 const editReason = (host: EditCommandHost): LocalizedString =>
   host.loaded ? READ_ONLY : NO_DOCUMENT;
-
-const crossingReason = (host: EditCommandHost): LocalizedString | undefined => {
-  const crossing = host.session.crossing(rangeAsDocRange(host.selection));
-  if (crossing === 'story') return CROSSES_STORY;
-  if (crossing === 'container') return CROSSES_CELLS;
-  return undefined;
-};
-
-const withinOneContainer = (host: EditCommandHost): boolean => crossingReason(host) === undefined;
-
-const editableInside = (host: EditCommandHost): boolean =>
-  editableOnly(host) && withinOneContainer(host);
-
-const edgeReason = (
-  host: EditCommandHost,
-  direction: 'backward' | 'forward',
-): LocalizedString | undefined => {
-  const target = host.session.resolve(host.selection.focus);
-  if (target === undefined) return undefined;
-  const list = host.session.slots();
-  const slot = target.slot;
-  const neighbour =
-    direction === 'backward' ? list[slot.index - 1] : list[slot.index + 1];
-  if (direction === 'backward' ? target.offset !== 0 : target.offset !== slot.length) {
-    return undefined;
-  }
-  if (neighbour === undefined || neighbour.container === slot.container) return undefined;
-  if (slot.cell === undefined) {
-    return direction === 'backward' ? STORY_EDGE_BACKWARD : STORY_EDGE_FORWARD;
-  }
-  return direction === 'backward' ? CELL_EDGE_BACKWARD : CELL_EDGE_FORWARD;
-};
-
-const deleteReason =
-  (direction: 'backward' | 'forward') =>
-  (host: EditCommandHost): LocalizedString => {
-    if (host.loaded && host.editable) {
-      const crossing = crossingReason(host);
-      if (crossing !== undefined) return crossing;
-      const edge = edgeReason(host, direction);
-      if (edge !== undefined) return edge;
-    }
-    return editReason(host);
-  };
-
-const atCellEdge = (direction: 'backward' | 'forward') => (host: EditCommandHost): boolean =>
-  edgeReason(host, direction) === undefined;
-
-const editReasonInside = (host: EditCommandHost): LocalizedString =>
-  (host.loaded && host.editable ? crossingReason(host) : undefined) ?? editReason(host);
 
 const record = <A>(
   host: EditCommandHost,
@@ -264,6 +195,7 @@ const paging = (
 
 interface TextArgs {
   readonly text?: string;
+  readonly replace?: DocRange;
 }
 
 interface CaretArgs {
@@ -374,9 +306,9 @@ export const installEditCommands = (
       action: 'insertText',
       label: 'Type text',
       area: 'edit',
-      run: (h, args) => given(args.text, (text) => insertText(h, text)),
-      enabledIn: editableInside,
-      reason: editReasonInside,
+      run: (h, args) => given(args.text, (text) => insertText(h, text, args.replace)),
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
     }),
     mutating(host, {
@@ -384,8 +316,8 @@ export const installEditCommands = (
       label: 'Insert a line break',
       area: 'edit',
       run: (h) => insertBreak(h, 'line'),
-      enabledIn: editableInside,
-      reason: editReasonInside,
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [{ key: 'Enter', shift: true }],
     }),
@@ -394,8 +326,8 @@ export const installEditCommands = (
       label: 'Insert a tab',
       area: 'edit',
       run: (h) => insertTab(h),
-      enabledIn: editableInside,
-      reason: editReasonInside,
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
     }),
     mutating(host, {
@@ -403,8 +335,8 @@ export const installEditCommands = (
       label: 'Insert a page break',
       area: 'edit',
       run: (h) => insertBreak(h, 'page'),
-      enabledIn: editableInside,
-      reason: editReasonInside,
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       repeatable: true,
       bindings: [CTRL('Enter')],
@@ -414,8 +346,8 @@ export const installEditCommands = (
       label: 'Insert a column break',
       area: 'edit',
       run: (h) => insertBreak(h, 'column'),
-      enabledIn: editableInside,
-      reason: editReasonInside,
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [CTRL_SHIFT('Enter')],
     }),
@@ -424,8 +356,8 @@ export const installEditCommands = (
       label: 'Start a new paragraph',
       area: 'edit',
       run: (h) => splitParagraph(h),
-      enabledIn: editableInside,
-      reason: editReasonInside,
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [{ key: 'Enter' }],
     }),
@@ -434,15 +366,8 @@ export const installEditCommands = (
       label: 'Merge with the paragraph below',
       area: 'edit',
       run: (h) => joinParagraph(h),
-      enabledIn: (h) => editableInside(h) && hasFollowingParagraph(h),
-      reason: (h) => {
-        if (!h.loaded) return NO_DOCUMENT;
-        const crossing = h.editable ? crossingReason(h) : undefined;
-        if (crossing !== undefined) return crossing;
-        return h.session.resolve(h.selection.focus)?.slot.cell === undefined
-          ? 'There is no paragraph below to merge with'
-          : OUT_OF_CELL;
-      },
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'DOCUMENT_BOUNDARY',
     }),
     mutating(host, {
@@ -450,8 +375,8 @@ export const installEditCommands = (
       label: 'Delete backwards',
       area: 'edit',
       run: (h) => deleteCharacter(h, 'backward'),
-      enabledIn: (h) => editableInside(h) && atCellEdge('backward')(h),
-      reason: deleteReason('backward'),
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [{ key: 'Backspace' }],
     }),
@@ -460,8 +385,8 @@ export const installEditCommands = (
       label: 'Delete forwards',
       area: 'edit',
       run: (h) => deleteCharacter(h, 'forward'),
-      enabledIn: (h) => editableInside(h) && atCellEdge('forward')(h),
-      reason: deleteReason('forward'),
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [{ key: 'Delete' }],
     }),
@@ -470,8 +395,8 @@ export const installEditCommands = (
       label: 'Delete the previous word',
       area: 'edit',
       run: (h) => deleteWord(h, 'backward'),
-      enabledIn: (h) => editableInside(h) && atCellEdge('backward')(h),
-      reason: deleteReason('backward'),
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [CTRL('Backspace')],
     }),
@@ -480,8 +405,8 @@ export const installEditCommands = (
       label: 'Delete the next word',
       area: 'edit',
       run: (h) => deleteWord(h, 'forward'),
-      enabledIn: (h) => editableInside(h) && atCellEdge('forward')(h),
-      reason: deleteReason('forward'),
+      enabledIn: editableOnly,
+      reason: editReason,
       code: 'READ_ONLY',
       bindings: [CTRL('Delete')],
     }),
@@ -492,13 +417,8 @@ export const installEditCommands = (
       undoable: true,
       invalidation: CONTAINER_INVALIDATION,
       run: (h) => deleteSelection(h),
-      enabledIn: (h) => editableInside(h) && hasSelection(h),
-      reason: (h) => {
-        if (!h.loaded) return NO_DOCUMENT;
-        const crossing = h.editable ? crossingReason(h) : undefined;
-        if (crossing !== undefined) return crossing;
-        return 'Select the text to delete';
-      },
+      enabledIn: (h) => editableOnly(h) && hasSelection(h),
+      reason: (h) => (editableOnly(h) ? 'Select the text to delete' : editReason(h)),
       code: 'EMPTY_SELECTION',
     }),
     define(host, {

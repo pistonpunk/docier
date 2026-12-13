@@ -56,6 +56,7 @@ describe('the ribbon font fields', () => {
     await handle.commands.execute('docier.command.selection.setCaret', { pos: slot.start });
     await handle.whenReady();
 
+    handle.setSelection(slot.start, slot.textEnd);
     await typeInto(handle, 'Font', 'Georgia');
     expect(paragraphMarkup(handle, 0)).toContain('Georgia');
   });
@@ -68,6 +69,7 @@ describe('the ribbon font fields', () => {
     await handle.commands.execute('docier.command.selection.setCaret', { pos: slot.start });
     await handle.whenReady();
 
+    handle.setSelection(slot.start, slot.textEnd);
     await typeInto(handle, 'Font Size', '28');
     const markup = paragraphMarkup(handle, 0);
     expect(markup).toContain('<w:sz w:val="56"/>');

@@ -176,7 +176,14 @@ const dispatch = (target: EventTarget | null, event: Event): void => {
 
 const pointer = (type: string, x: number, y: number, extra?: object): Event => {
   const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.assign(event, { clientX: x, clientY: y, shiftKey: false, ...extra });
+  Object.assign(event, {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    buttons: 1,
+    shiftKey: false,
+    ...extra,
+  });
   return event;
 };
 
@@ -478,6 +485,9 @@ describe('paste without formatting', () => {
     composer?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true }),
     );
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: data });
+    composer?.dispatchEvent(paste);
     await flush();
     expect(documentText(handle)).toBe('alpha\nbetaalpha');
   });

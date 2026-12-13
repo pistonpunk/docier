@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorHandle } from '../../src/api/editor.js';
 import type { PageFragment } from '../../src/layout/index.js';
-import { columnEdgeInPage } from '../../src/edit/input.js';
+import { tableEdgeAt } from '../../src/edit/view/table-edges.js';
 import { mp } from '../../src/units/index.js';
+import type { PagePoint } from '../../src/edit/caret.js';
 import type { Mp } from '../../src/units/index.js';
 import { bodyOf, disposeEditors, editorOf, paragraphText } from './support.js';
 
@@ -23,6 +24,11 @@ const pageOf = (handle: EditorHandle): PageFragment => {
   return page;
 };
 
+const columnEdgeInPage = (page: PageFragment, point: PagePoint, tolerance: Mp) => {
+  const edge = tableEdgeAt(page.tables, point, tolerance);
+  return edge?.kind === 'column' ? edge : undefined;
+};
+
 const TOLERANCE_PX = 5;
 const TOLERANCE_MP = mp((TOLERANCE_PX * 1000 * 3) / 4) as Mp;
 
@@ -40,8 +46,7 @@ describe('finding a column border under the pointer', () => {
       TOLERANCE_MP,
     );
     expect(edge).toBeDefined();
-    expect(edge!.column).toBe(0);
-    expect(edge!.width).toBe(cell!.box.width);
+    expect(edge!.boundary).toBe(1);
   });
 
   it('finds each column in turn', async () => {
@@ -54,9 +59,9 @@ describe('finding a column border under the pointer', () => {
         page,
         { x: mp(cell.box.x + cell.box.width), y: mp(cell.box.y + cell.box.height / 2) },
         TOLERANCE_MP,
-      )?.column,
+      )?.boundary,
     );
-    expect(found).toEqual([0, 1, 2]);
+    expect(found).toEqual([1, 2, 3]);
   });
 
   it('returns nothing away from any border', async () => {
@@ -108,6 +113,6 @@ describe('finding a column border under the pointer', () => {
       { x: mp(cell!.box.x + cell!.box.width), y: mp(cell!.box.y + cell!.box.height / 2) },
       TOLERANCE_MP,
     );
-    expect(edge?.column).toBe(1);
+    expect(edge?.boundary).toBe(2);
   });
 });

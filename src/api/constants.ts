@@ -44,7 +44,7 @@ export const PERMISSION_KEYS = [
   'unlinkToken',
 ] as const;
 
-export const DEFAULT_COALESCE_WINDOW_MS = 400;
+export const DEFAULT_COALESCE_WINDOW_MS = 1500;
 
 export const DEFAULT_UNDO_DEPTH = 200;
 

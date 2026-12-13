@@ -1,6 +1,8 @@
 import { DEFAULT_COALESCE_WINDOW_MS, DEFAULT_UNDO_DEPTH } from './constants.js';
 import type { LocalizedString, SelectionSnapshot } from './types.js';
 
+export const GESTURE_PREFIX = 'gesture:';
+
 export interface HistoryEntry {
   readonly id: string;
   readonly label: LocalizedString;
@@ -59,7 +61,7 @@ export const createHistory = (options: HistoryOptions = {}): History => {
         top !== undefined &&
         init.coalesceKey !== undefined &&
         top.coalesceKey === init.coalesceKey &&
-        at - top.at <= windowMs;
+        (init.coalesceKey.startsWith(GESTURE_PREFIX) || at - top.at <= windowMs);
       redos.length = 0;
       if (coalesced && top !== undefined) {
         const merged: HistoryEntry = {

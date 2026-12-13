@@ -116,6 +116,7 @@ describe('the font dialog', () => {
 
   it('applies only what changed through the command surface on OK', async () => {
     const { handle, chrome } = await chromeOf(bodyOf(paragraphText('hello')));
+    handle.setSelection(pos(0), pos(5));
     const seen = recordCommands(handle);
     const dialog = openFont(chrome);
 
@@ -150,6 +151,7 @@ describe('the font dialog', () => {
 
   it('writes the colour, the automatic colour and the position', async () => {
     const { handle, chrome } = await chromeOf(bodyOf(paragraphText('hello')));
+    handle.setSelection(pos(0), pos(5));
     const seen = recordCommands(handle);
     const dialog = openFont(chrome);
 

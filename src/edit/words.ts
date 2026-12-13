@@ -2,6 +2,8 @@ const APOSTROPHES = new Set(["'", '’', '­', '_']);
 const HYPHEN = '-';
 const DOT = '.';
 
+const WORD_LETTER = /[\p{L}\p{N}\p{M}_]/u;
+
 const isWordLetter = (code: number): boolean => {
   if (code < 0x80) {
     return (
@@ -11,7 +13,7 @@ const isWordLetter = (code: number): boolean => {
       code === 0x5f
     );
   }
-  return true;
+  return WORD_LETTER.test(String.fromCodePoint(code)) || (code >= 0xd800 && code <= 0xdfff);
 };
 
 const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
@@ -77,13 +79,18 @@ export const previousWordStart = (text: string, from: number): number => {
 export const wordAt = (text: string, at: number): { readonly start: number; readonly end: number } => {
   const runs = wordRuns(text);
   const run = runAt(runs, at);
-  if (run !== undefined && run.word) return { start: run.start, end: run.end };
-  let previous: WordRun | undefined;
-  for (const candidate of runs) {
-    if (candidate.word && candidate.end <= at) previous = candidate;
-  }
-  if (previous !== undefined) return { start: previous.start, end: previous.end };
-  return { start: at, end: at };
+  const before = at > 0 ? runAt(runs, at - 1) : undefined;
+  const chosen = run?.word === true ? run : before?.word === true ? before : (run ?? before);
+  if (chosen === undefined) return { start: at, end: at };
+  if (chosen.word) return { start: chosen.start, end: chosen.end };
+  const inside = Math.min(at, text.length - 1);
+  const blank = (index: number): boolean => /\s/.test(text[index] ?? '');
+  let start = inside;
+  let end = inside + 1;
+  const spaces = blank(inside);
+  while (start > chosen.start && blank(start - 1) === spaces) start -= 1;
+  while (end < chosen.end && blank(end) === spaces) end += 1;
+  return { start, end };
 };
 
 export const sentenceAt = (text: string, at: number): { readonly start: number; readonly end: number } => {

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorHandle } from '../../src/api/editor.js';
 import { proportionalWidths } from '../../src/edit/areas/table.js';
-import { MP_PER_TWIP, mp } from '../../src/units/index.js';
 import { bodyOf, disposeEditors, editorOf } from './support.js';
 import { memberText } from '../model/support.js';
 
@@ -184,34 +183,5 @@ describe('setting the whole table width', () => {
     expect(gridOf(handle)).toEqual([1000, 2000, 1000]);
     expect(cellWidthsOf(handle, 0)).toEqual([1000, 2000, 1000]);
     expect(tableProperties(handle).layout).not.toBe('fixed');
-  });
-});
-
-describe('finding the table width handle', () => {
-  const page = (box: { x: number; y: number; width: number; height: number }, columns: readonly number[] = []) =>
-    ({
-      tables: [
-        {
-          table: 0,
-          box: { x: mp(box.x), y: mp(box.y), width: mp(box.width), height: mp(box.height) },
-          columns: columns.map((value) => mp(value * MP_PER_TWIP)),
-        },
-      ],
-    }) as never;
-
-  it('finds the outer left and right edges and nothing in between', async () => {
-    const { tableWidthEdgeInPage } = await import('../../src/edit/input.js');
-    const fragment = page({ x: 10000, y: 20000, width: 60000, height: 30000 }, [200, 400, 600]);
-    const tolerance = mp(500);
-    expect(tableWidthEdgeInPage(fragment, { x: mp(10100), y: mp(25000) }, tolerance)).toMatchObject({
-      side: 'left',
-      width: 60000,
-      columns: [200, 400, 600],
-    });
-    expect(tableWidthEdgeInPage(fragment, { x: mp(69800), y: mp(25000) }, tolerance)).toMatchObject({
-      side: 'right',
-    });
-    expect(tableWidthEdgeInPage(fragment, { x: mp(40000), y: mp(25000) }, tolerance)).toBeUndefined();
-    expect(tableWidthEdgeInPage(fragment, { x: mp(10100), y: mp(90000) }, tolerance)).toBeUndefined();
   });
 });

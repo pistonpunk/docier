@@ -267,7 +267,7 @@ describe('run format toggling', () => {
 
   it('keeps the document, the resolver and the UI in step across three bold toggles', async () => {
     const handle = await editorOf(FIXTURE);
-    await run(handle, 'selection.setCaret', { pos: pos(3) });
+    handle.setSelection(pos(0), pos(5));
 
     for (const expected of [true, false, true]) {
       await run(handle, 'format.bold');

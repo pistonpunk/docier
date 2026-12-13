@@ -31,6 +31,7 @@ import {
   insertTabAt,
   insertTextAt,
   joinParagraphInto,
+  keepSection,
   paragraphLength,
   paragraphTextOf,
   setParagraphProperties,
@@ -134,6 +135,7 @@ export interface EditSession {
   crossing(range: DocRange): Crossing;
   relayout(): LayoutResult;
   markChanged(): void;
+  touched(story: StoryId): void;
   insertText(range: DocRange, text: string, patch?: RunFormatPatch): boolean;
   insertBreak(range: DocRange, kind?: 'line' | 'page' | 'column'): boolean;
   insertTab(range: DocRange): boolean;
@@ -467,8 +469,6 @@ const restoreMedia = (model: DocumentModel, before: readonly MediaSnapshot[]): v
       });
       continue;
     }
-    // a part that still exists can have had its bytes replaced, so its contents
-    // are restored rather than only its presence
     let current: Uint8Array | undefined;
     try {
       current = part.toBytes();
@@ -721,8 +721,6 @@ export const createEditSession = (
       return result;
     },
     get index(): PositionIndex {
-      // The spans only carry their text once the slots have been paired, and word
-      // stepping reads it, so this cannot hand back the bare index.
       slots();
       return index;
     },
@@ -767,7 +765,10 @@ export const createEditSession = (
     },
     relayout,
     markChanged,
-    layoutOptions,
+    touched: markMutated,
+    get layoutOptions(): LayoutOptions {
+      return layoutOptions;
+    },
     spansContainers,
     crossing,
     revisionMark: (event) => {
@@ -832,6 +833,23 @@ export const createEditSession = (
       const last = bounds.last;
       if (first.slot.container !== last.slot.container) return false;
       const revision = mark ?? revisionFor('del');
+      const wholeParagraphs =
+        revision === undefined &&
+        first.slot.index !== last.slot.index &&
+        first.offset === 0 &&
+        last.offset === 0 &&
+        !last.atMark;
+      if (wholeParagraphs) {
+        for (const slot of list) {
+          if (slot.index < first.slot.index || slot.index >= last.slot.index) continue;
+          const parent = slot.element.parent;
+          if (parent === undefined) continue;
+          parent.children = parent.children.filter((child) => child !== slot.element);
+          slot.element.parent = undefined;
+        }
+        markMutated(first.slot.story);
+        return true;
+      }
       const changed =
         first.slot.index === last.slot.index
           ? deleteRangeIn(model, first.slot.element, first.offset, last.offset, revision)
@@ -854,6 +872,7 @@ export const createEditSession = (
                 const element = slot.element;
                 const parent = element.parent;
                 if (parent === undefined) continue;
+                keepSection(first.slot.element, element);
                 parent.children = parent.children.filter((child) => child !== element);
                 element.parent = undefined;
               }
@@ -1028,7 +1047,8 @@ const storyTouchedBy = (slots: readonly ParagraphSlot[], range: DocRange): Story
 };
 
 const touchedBy = (slot: ParagraphSlot, range: DocRange): boolean =>
-  (slot.end as number) > (range.start as number) && (slot.start as number) <= (range.end as number);
+  slot.end > range.start &&
+  (slot.start < range.end || (slot.start === range.end && range.start === range.end));
 
 const forEachParagraph = (
   slots: readonly ParagraphSlot[],
@@ -1037,8 +1057,8 @@ const forEachParagraph = (
 ): boolean => {
   let changed = false;
   for (const slot of slots) {
-    if ((slot.end as number) <= (range.start as number)) continue;
-    if ((slot.start as number) > (range.end as number)) break;
+    if (slot.start > range.end) break;
+    if (!touchedBy(slot, range)) continue;
     if (visit(slot)) changed = true;
   }
   return changed;

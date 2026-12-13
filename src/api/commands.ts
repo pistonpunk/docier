@@ -74,6 +74,7 @@ export interface CommandEnvironment {
     transaction: CommandTransaction,
   ): CommandContext<A>;
   begin(commandId: CommandId, invalidation: LayoutInvalidation | undefined): CommandTransaction;
+  readonly typingChanged: boolean;
   commit(transaction: CommandTransaction, info: CommitInfo): CommitResult;
   rollback(transaction: CommandTransaction): void;
   permissionBlock(definition: CommandDefinition<never, unknown>): PermissionBlock | undefined;
@@ -124,11 +125,11 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
     return { status: 'blocked', code, reason };
   };
 
-  const execute = async <A, R>(
+  const start = <A, R>(
     id: string,
     args?: A,
     options?: ExecuteOptions,
-  ): Promise<CommandResult<R>> => {
+  ): CommandResult<R> | Promise<CommandResult<R>> => {
     const definition = definitions.get(id) as unknown as CommandDefinition<A, unknown> | undefined;
     if (definition === undefined) {
       return {
@@ -178,17 +179,7 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
       }
       throw cause;
     }
-    executing.add(id);
-    let value: unknown;
-    try {
-      const scoped = env.context(
-        definition as unknown as CommandDefinition<A, unknown>,
-        given,
-        { ...options, source },
-        transaction,
-      );
-      value = await (definition.execute as (value: A, ctx: CommandContext<A>) => unknown)(given, scoped);
-    } catch (cause) {
+    const failed = (cause: unknown): CommandResult<R> => {
       env.rollback(transaction);
       executing.delete(id);
       if (cause instanceof CancelledChangeError) {
@@ -210,43 +201,69 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
         operation: 'execute',
       });
       return { status: 'failed', error };
-    }
-    executing.delete(id);
-
-    const muted = value === NOOP;
-    const layer = definition.layer ?? 'document';
-    const undoable = options?.transaction?.undoable ?? definition.undoable ?? true;
-    const noop = muted || (!transaction.changed && layer !== 'chrome' && undoable);
-    const committed = env.commit(transaction, {
-      commandId: commandIdOf(id),
-      noop,
-      undoable,
-      layer,
-      label: options?.transaction?.label ?? definition.label,
-      source,
-      transient: options?.transient ?? false,
-      value,
-      coalesceKey: options?.transaction?.coalesceKey,
-      selectionAfter: options?.transaction?.selectionAfter,
-    });
-    if (noop) return { status: 'noop' };
-    env.events.emit('docier:command:execute', {
-      instanceId: env.instanceId,
-      documentRevision: env.revision,
-      source,
-      timestamp: Date.now(),
-      commandId: commandIdOf(id),
-      args: given,
-      status: 'ok',
-      durationMs: Date.now() - started,
-    });
-    return {
-      status: 'ok',
-      value: value as R,
-      affectedRanges: committed.affectedRanges,
-      invalidation: committed.invalidation,
     };
+    const finished = (value: unknown): CommandResult<R> => {
+      executing.delete(id);
+      const muted = value === NOOP;
+      const layer = definition.layer ?? 'document';
+      const undoable = options?.transaction?.undoable ?? definition.undoable ?? true;
+      const noop =
+        muted ||
+        (!transaction.changed && !env.typingChanged && layer !== 'chrome' && undoable);
+      const committed = env.commit(transaction, {
+        commandId: commandIdOf(id),
+        noop,
+        undoable,
+        layer,
+        label: options?.transaction?.label ?? definition.label,
+        source,
+        transient: options?.transient ?? false,
+        value,
+        coalesceKey: options?.transaction?.coalesceKey,
+        selectionAfter: options?.transaction?.selectionAfter,
+      });
+      if (noop) return { status: 'noop' };
+      env.events.emit('docier:command:execute', {
+        instanceId: env.instanceId,
+        documentRevision: env.revision,
+        source,
+        timestamp: Date.now(),
+        commandId: commandIdOf(id),
+        args: given,
+        status: 'ok',
+        durationMs: Date.now() - started,
+      });
+      return {
+        status: 'ok',
+        value: value as R,
+        affectedRanges: committed.affectedRanges,
+        invalidation: committed.invalidation,
+      };
+    };
+    executing.add(id);
+    try {
+      const scoped = env.context(
+        definition as unknown as CommandDefinition<A, unknown>,
+        given,
+        { ...options, source },
+        transaction,
+      );
+      const value = (definition.execute as (value: A, ctx: CommandContext<A>) => unknown)(
+        given,
+        scoped,
+      );
+      if (!(value instanceof Promise)) return finished(value);
+      return value.then(finished, failed);
+    } catch (cause) {
+      return failed(cause);
+    }
   };
+
+  const execute = async <A, R>(
+    id: CommandId | string,
+    args?: A,
+    options?: ExecuteOptions,
+  ): Promise<CommandResult<R>> => start<A, R>(id, args, options);
 
   const registry: CommandRegistry = {
     register: <A, R>(definition: CommandDefinition<A, R>): Disposable => {

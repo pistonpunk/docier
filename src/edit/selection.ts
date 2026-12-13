@@ -3,6 +3,7 @@ import { docPos } from '../layout/index.js';
 import type { SelectionSnapshot, TextAffinity } from '../api/types.js';
 import type { PositionIndex } from './positions.js';
 import { rangeOf } from './positions.js';
+import { clusterLength } from '../measure/measurer.js';
 
 export interface SelectionRange {
   readonly anchor: DocPos;
@@ -208,18 +209,23 @@ export const affinityOfDirection = (direction: 'left' | 'right'): TextAffinity =
   direction === 'left' ? 'upstream' : 'downstream';
 
 export const stepCluster = (text: string, offset: number, delta: number): number => {
-  if (delta === 0) return offset;
-  const clampTo = (value: number): number => Math.max(0, Math.min(text.length, value));
-  let next = clampTo(offset + delta);
-  const codeAt = (value: number): number => text.codePointAt(clampTo(value)) ?? 0;
   if (delta > 0) {
-    while (next < text.length && isLowSurrogate(text.charCodeAt(next))) next += 1;
-    return next;
+    if (offset >= text.length) return text.length;
+    return Math.min(text.length, offset + clusterLength(text, offset));
   }
-  while (next > 0 && isLowSurrogate(text.charCodeAt(next))) next -= 1;
-  if (next > 0 && codeAt(next - 1) > 0xffff) return next - 1;
-  return next;
+  if (delta === 0 || offset <= 0) return Math.max(0, offset);
+  const from = Math.max(0, offset - MAX_CLUSTER);
+  let at = from;
+  if (from > 0 && isLowSurrogate(text.charCodeAt(from))) at += 1;
+  let previous = at;
+  while (at < offset) {
+    previous = at;
+    at += Math.max(1, clusterLength(text, at));
+  }
+  return previous;
 };
+
+const MAX_CLUSTER = 32;
 
 const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
 

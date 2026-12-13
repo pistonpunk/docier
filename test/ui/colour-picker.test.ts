@@ -455,7 +455,7 @@ describe('the custom colour section', () => {
 
   it('applies a typed hex to the selection', async () => {
     const { handle, chrome } = await chromeOf(bodyOf(paragraphText('hello')));
-    handleTo(handle, 0);
+    handle.setSelection(pos(0), pos(5));
     const executed = recordCommands(handle);
     const picker = pickerOf(handle, chrome);
     picker.open(ANCHOR);
@@ -470,7 +470,7 @@ describe('the custom colour section', () => {
 
   it('accepts a hex without the hash and a three digit shorthand', async () => {
     const { handle, chrome } = await chromeOf(bodyOf(paragraphText('hello')));
-    handleTo(handle, 0);
+    handle.setSelection(pos(0), pos(5));
     const picker = pickerOf(handle, chrome);
     picker.open(ANCHOR);
 

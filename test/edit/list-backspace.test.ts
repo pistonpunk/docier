@@ -58,48 +58,50 @@ const declaredLevel = (element: XmlElement): number | undefined =>
 
 afterEach(disposeEditors);
 
+const declaredNumber = (element: XmlElement): number | undefined =>
+  ParagraphProperties.inOwner(element).numbering.numId;
+
+const textAt = (handle: EditorHandle, index: number): string => {
+  const slot = slotsOf(handle)[index]!;
+  return handle.session!.textOf({ start: slot.start, end: slot.textEnd });
+};
+
 describe('Backspace at the start of a list item', () => {
-  it('outdents a nested item instead of merging it', async () => {
+  it('takes the marker off and keeps the text where it was', async () => {
     const handle = await listHandle(
       bodyOf(paragraphText('parent', atLevel(0)), paragraphText('child', atLevel(1))),
     );
-    const nested = slotsOf(handle)[1]!;
-    expect(declaredLevel(nested.element)).toBe(1);
-    await setCaret(handle, nested.start);
-
+    await setCaret(handle, slotsOf(handle)[1]!.start);
     await pressBackspace(handle);
 
     expect(slotsOf(handle).length).toBe(2);
-    expect(declaredLevel(slotsOf(handle)[1]!.element)).toBe(0);
-    expect(handle.session!.textOf({ start: nested.start, end: nested.textEnd })).toBe('child');
+    expect(declaredNumber(slotsOf(handle)[1]!.element) ?? 0).toBe(0);
+    expect(textAt(handle, 1)).toBe('child');
+    expect(ParagraphProperties.inOwner(slotsOf(handle)[1]!.element).indentation.left).toBe(1440);
   });
 
-  it('merges a top-level item into the paragraph above, as before', async () => {
+  it('then clears the indent, then joins the paragraph above', async () => {
     const handle = await listHandle(
       bodyOf(paragraphText('intro'), paragraphText('first', atLevel(0))),
     );
-    const second = slotsOf(handle)[1]!;
-    await setCaret(handle, second.start);
-
+    await setCaret(handle, slotsOf(handle)[1]!.start);
     await pressBackspace(handle);
-
+    expect(slotsOf(handle).length).toBe(2);
+    for (let press = 0; press < 4 && slotsOf(handle).length > 1; press += 1) {
+      await pressBackspace(handle);
+    }
     expect(slotsOf(handle).length).toBe(1);
-    expect(handle.session!.textOf({ start: slotsOf(handle)[0]!.start, end: slotsOf(handle)[0]!.textEnd })).toBe(
-      'introfirst',
-    );
+    expect(textAt(handle, 0)).toBe('introfirst');
   });
 
-  it('undoes the outdent back to the nested level', async () => {
+  it('undoes back to the list item', async () => {
     const handle = await listHandle(
       bodyOf(paragraphText('parent', atLevel(0)), paragraphText('child', atLevel(1))),
     );
-    const nested = slotsOf(handle)[1]!;
-    await setCaret(handle, nested.start);
+    await setCaret(handle, slotsOf(handle)[1]!.start);
     await pressBackspace(handle);
-    expect(declaredLevel(slotsOf(handle)[1]!.element)).toBe(0);
-
     await handle.commands.execute('docier.command.history.undo');
     expect(declaredLevel(slotsOf(handle)[1]!.element)).toBe(1);
-    expect(slotsOf(handle).length).toBe(2);
+    expect(declaredNumber(slotsOf(handle)[1]!.element)).toBe(1);
   });
 });

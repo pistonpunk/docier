@@ -1,5 +1,5 @@
 import type { XmlElement, XmlNode } from '../ooxml/xml/index.js';
-import { cloneNode, insertChild, indexOfChild, removeChild } from '../ooxml/xml/tree.js';
+import { cloneNode, insertChild, indexOfChild } from '../ooxml/xml/tree.js';
 import type { DocumentModel } from '../model/index.js';
 import {
   Paragraph,
@@ -19,6 +19,7 @@ import {
   textOfElement,
   wAttr,
 } from '../model/index.js';
+import { edgeOf, fieldDepthChange, openFieldIndex, tokenControlOf } from './inline-edge.js';
 import { twip } from '../units/index.js';
 import type { HalfPoint } from '../units/index.js';
 
@@ -34,6 +35,7 @@ export interface RunFormatPatch {
   readonly sizeHalfPoints?: number;
   readonly color?: string;
   readonly highlight?: string;
+  readonly clear?: boolean;
 }
 
 export interface ParagraphFormatPatch {
@@ -119,9 +121,6 @@ export const paragraphLength = (model: DocumentModel, paragraph: XmlElement): nu
 
 const OBJECT_PLACEHOLDER = '￼';
 
-// The character a run's content contributes at the offset it occupies. This has to
-// agree with ingestedLength exactly, or a text position stops meaning the same thing
-// as a character index.
 const runContentText = (element: XmlElement): string => {
   switch (runContentKindOf(element)) {
     case 'text':
@@ -166,10 +165,6 @@ const runText = (element: XmlElement): string => {
   return out;
 };
 
-// The paragraph's text indexed the way a text position indexes it: character n of
-// this string is what DocPos `slot.start + n` addresses. Rebuilding it from the
-// laid-out atoms instead loses every space the line breaker dropped at a wrap, which
-// silently shifts the text of anything read back out, copying included.
 export const paragraphTextOf = (model: DocumentModel, paragraph: XmlElement): string => {
   const view = Paragraph.of(model.context, paragraph);
   let out = '';
@@ -307,45 +302,130 @@ export interface InsertionPoint {
   readonly properties: XmlNode | undefined;
 }
 
+const MARK_ONLY_PROPERTIES: ReadonlySet<string> = new Set(['ins', 'del', 'moveFrom', 'moveTo', 'rPrChange']);
+
+const LINK_PROPERTIES: ReadonlySet<string> = new Set(['rStyle', 'color', 'u']);
+
+export const markRunPropertiesOf = (paragraph: XmlElement): XmlElement | undefined => {
+  const properties = findOrderedChild(paragraph, PARAGRAPH_PROPERTY_LOCAL_NAME);
+  const mark = properties === undefined ? undefined : findOrderedChild(properties, RUN_PROPERTY_LOCAL_NAME);
+  if (mark === undefined) return undefined;
+  return withoutProperties(mark, MARK_ONLY_PROPERTIES);
+};
+
+const withoutProperties = (
+  properties: XmlElement,
+  names: ReadonlySet<string>,
+): XmlElement | undefined => {
+  const copy = cloneNode(properties) as XmlElement;
+  copy.children = copy.children.filter(
+    (child) => child.kind === 'element' && !names.has(child.localName),
+  );
+  return copy.children.length === 0 ? undefined : copy;
+};
+
+const typedPropertiesAt = (
+  previous: RunSpan | undefined,
+  next: RunSpan | undefined,
+): XmlNode | undefined => {
+  if (previous === undefined) {
+    return next === undefined ? undefined : runPropertiesOf(next.element);
+  }
+  const properties = runPropertiesOf(previous.element);
+  if (edgeOf(previous.element, 'end')?.link !== true || properties === undefined) return properties;
+  return withoutProperties(properties, LINK_PROPERTIES);
+};
+
+interface Boundary {
+  readonly previous: RunSpan | undefined;
+  readonly next: RunSpan | undefined;
+}
+
+const boundaryAt = (spans: readonly RunSpan[], at: number): Boundary => {
+  let depth = 0;
+  let fallback: Boundary | undefined;
+  for (let index = 0; index <= spans.length; index += 1) {
+    const previous = spans[index - 1];
+    const next = spans[index];
+    if (previous !== undefined) depth += fieldDepthChange(previous.element);
+    const offset = previous?.end ?? 0;
+    if (offset < at) continue;
+    fallback = { previous, next };
+    if (depth <= 0) return fallback;
+  }
+  return fallback ?? { previous: spans[spans.length - 1], next: undefined };
+};
+
+const pointBeside = (
+  element: XmlElement,
+  side: 'before' | 'after',
+  properties: XmlNode | undefined,
+): InsertionPoint | undefined => {
+  const parent = element.parent;
+  if (parent === undefined) return undefined;
+  return { parent, index: indexOfChild(parent, element) + (side === 'after' ? 1 : 0), properties };
+};
+
 export const insertionPoint = (
   model: DocumentModel,
   paragraph: XmlElement,
   at: number,
 ): InsertionPoint | undefined => {
   const spans = runSpans(model, paragraph);
-  const last = spans[spans.length - 1];
-  if (last === undefined) {
+  if (spans.length === 0) {
     if (paragraph.parent === undefined) return undefined;
-    return { parent: paragraph, index: paragraph.children.length, properties: undefined };
+    return {
+      parent: paragraph,
+      index: paragraph.children.length,
+      properties: markRunPropertiesOf(paragraph),
+    };
   }
-  let previous: RunSpan | undefined;
   for (const span of spans) {
-    if (at > span.start && at < span.end) {
-      const tail = splitRunAt(span.element, at - span.start);
-      const parent = span.element.parent;
-      if (parent === undefined) return undefined;
-      return {
-        parent,
-        index: tail === undefined ? indexOfChild(parent, span.element) + 1 : indexOfChild(parent, tail),
-        properties: runPropertiesOf(span.element),
-      };
-    }
-    if (at === span.start) {
-      const parent = span.element.parent;
-      if (parent === undefined) return undefined;
-      const source = previous === undefined ? span.element : previous.element;
-      return { parent, index: indexOfChild(parent, span.element), properties: runPropertiesOf(source) };
-    }
-    previous = span;
+    if (at <= span.start || at >= span.end) continue;
+    const token = tokenControlOf(span.element);
+    if (token !== undefined) return pointBeside(token, 'after', runPropertiesOf(span.element));
+    splitRunAt(span.element, at - span.start);
+    return pointBeside(span.element, 'after', runPropertiesOf(span.element));
   }
-  const anchor = previous ?? last;
-  const parent = anchor.element.parent;
-  if (parent === undefined) return undefined;
-  return {
-    parent,
-    index: indexOfChild(parent, anchor.element) + 1,
-    properties: runPropertiesOf(anchor.element),
-  };
+  const { previous, next } = boundaryAt(spans, at);
+  const properties = typedPropertiesAt(previous, next);
+  const before = previous === undefined ? undefined : edgeOf(previous.element, 'end');
+  const after = next === undefined ? undefined : edgeOf(next.element, 'start');
+  if (previous !== undefined && before === undefined) {
+    return pointBeside(previous.element, 'after', properties);
+  }
+  if (next !== undefined && after === undefined) return pointBeside(next.element, 'before', properties);
+  if (before !== undefined) return pointBeside(before.element, 'after', properties);
+  return after === undefined ? undefined : pointBeside(after.element, 'before', properties);
+};
+
+const spliceText = (
+  model: DocumentModel,
+  paragraph: XmlElement,
+  at: number,
+  text: string,
+): boolean => {
+  const spans = runSpans(model, paragraph);
+  const inside = spans.find((span) => at > span.start && at < span.end);
+  const boundary = inside === undefined ? boundaryAt(spans, at) : undefined;
+  const span = inside ?? boundary?.previous;
+  if (span === undefined || (inside === undefined && span.end !== at)) return false;
+  if (span.end <= span.start || tokenControlOf(span.element) !== undefined) return false;
+  if (inside === undefined && edgeOf(span.element, 'end') !== undefined) return false;
+  let offset = at - span.start;
+  for (const child of childElements(span.element)) {
+    const length = contentLength(child);
+    if (length === 0) continue;
+    if (isWElement(child, 't') && offset <= length && offset > 0) {
+      const value = textOfElement(child);
+      setElementText(child, value.slice(0, offset) + text + value.slice(offset));
+      model.context.forgetSubtree(paragraph);
+      return true;
+    }
+    if (offset <= length) return false;
+    offset -= length;
+  }
+  return false;
 };
 
 export type RevisionEvent = 'ins' | 'del' | 'moveFrom' | 'moveTo';
@@ -416,6 +496,9 @@ export const insertTextAt = (
   if (text === '' && patch === undefined) return false;
   const total = paragraphLength(model, paragraph);
   const at = Math.max(0, Math.min(total, offset));
+  if (patch === undefined && revision === undefined && spliceText(model, paragraph, at, text)) {
+    return true;
+  }
   const point = insertionPoint(model, paragraph, at);
   if (point === undefined) return false;
   const run = insertRunAt(point.parent, point.index, point.properties);
@@ -529,8 +612,6 @@ export const deleteRangeIn = (
       changed = true;
       continue;
     }
-    // text this author has just typed is removed outright rather than marked,
-    // which is what Word does with its own unaccepted insertions
     if (isOwnInsertion(span.element, revision)) {
       deleteFromRun(span.element, from - span.start, to - span.start);
       changed = true;
@@ -559,7 +640,6 @@ const recordDeletionIn = (
   markRunDeleted(target, mark);
 };
 
-// wraps the runs a range covers, which is how the far end of a move is marked
 export const wrapRangeAsRevision = (
   model: DocumentModel,
   paragraph: XmlElement,
@@ -593,6 +673,44 @@ export const wrapRangeAsRevision = (
   return changed;
 };
 
+const ensureParagraphProperties = (paragraph: XmlElement): XmlElement => {
+  const existing = findOrderedChild(paragraph, PARAGRAPH_PROPERTY_LOCAL_NAME);
+  if (existing !== undefined) return existing;
+  const created = createWElement(paragraph, PARAGRAPH_PROPERTY_LOCAL_NAME);
+  created.parent = paragraph;
+  paragraph.children.unshift(created);
+  paragraph.selfClosing = false;
+  return created;
+};
+
+export const setMarkRunProperties = (paragraph: XmlElement, properties: XmlNode | undefined): void => {
+  const existing = findOrderedChild(paragraph, PARAGRAPH_PROPERTY_LOCAL_NAME);
+  const mark = existing === undefined ? undefined : findOrderedChild(existing, RUN_PROPERTY_LOCAL_NAME);
+  if (mark !== undefined) removeElement(mark);
+  if (properties === undefined || properties.kind !== 'element') return;
+  const copy = withoutProperties(properties, MARK_ONLY_PROPERTIES);
+  if (copy !== undefined) insertOrdered(ensureParagraphProperties(paragraph), copy);
+};
+
+const takeProperty = (properties: XmlElement | undefined, name: string): XmlElement | undefined => {
+  const found = properties === undefined ? undefined : findOrderedChild(properties, name);
+  if (found !== undefined) removeElement(found);
+  return found;
+};
+
+const styleAfter = (model: DocumentModel, paragraph: XmlElement): string | undefined => {
+  const styles = model.styles;
+  const styleId = ParagraphProperties.inOwner(paragraph).styleId;
+  if (styles === undefined || styleId === undefined) return undefined;
+  const style = styles.style(styleId);
+  const declared = style?.next;
+  if (declared !== undefined && declared !== styleId) return declared;
+  if (declared === undefined && /^(heading|title|subtitle)/i.test(style?.name ?? styleId)) {
+    return styles.defaultStyle('paragraph')?.styleId ?? 'Normal';
+  }
+  return undefined;
+};
+
 export const splitParagraphAt = (
   model: DocumentModel,
   paragraph: XmlElement,
@@ -602,18 +720,41 @@ export const splitParagraphAt = (
   if (parent === undefined) return undefined;
   const total = paragraphLength(model, paragraph);
   const at = Math.max(0, Math.min(total, offset));
+  const spans = runSpans(model, paragraph);
+  const carriedMark =
+    at === total && total > 0 ? typedPropertiesAt(boundaryAt(spans, at).previous, undefined) : undefined;
+  const followingStyle = at === total && total > 0 ? styleAfter(model, paragraph) : undefined;
   const tail = createWElement(parent, 'p');
   const properties = findOrderedChild(paragraph, PARAGRAPH_PROPERTY_LOCAL_NAME);
   if (properties !== undefined) {
     const copy = cloneNode(properties) as XmlElement;
     copy.parent = tail;
     tail.children.push(copy);
+    takeProperty(properties, 'sectPr');
+    if (at > 0) takeProperty(copy, 'pageBreakBefore');
+    if (followingStyle !== undefined) {
+      copy.children = copy.children.filter(
+        (child) => child.kind === 'element' && (child.localName === 'sectPr' || child.localName === 'bidi'),
+      );
+      ParagraphProperties.inOwner(tail).styleId = followingStyle;
+    }
   }
-  for (const node of detachAfter(paragraph, at)) {
+  const moved = [...detachAfter(paragraph, at)];
+  const kept = paragraph.children.filter((child): child is XmlElement => child.kind === 'element');
+  const open = openFieldIndex(kept);
+  if (open !== undefined) {
+    const first = kept[open];
+    const from = first === undefined ? paragraph.children.length : paragraph.children.indexOf(first);
+    moved.unshift(...paragraph.children.splice(from));
+  }
+  for (const node of moved) {
     node.parent = tail;
     tail.children.push(node);
   }
   tail.selfClosing = false;
+  if (at === total && total > 0 && followingStyle === undefined) {
+    setMarkRunProperties(tail, carriedMark);
+  }
   insertChild(parent, indexOfChild(parent, paragraph) + 1, tail);
   model.context.forgetSubtree(paragraph);
   model.context.forgetSubtree(tail);
@@ -633,11 +774,20 @@ export const joinParagraphInto = (
     node.parent = previous;
     previous.children.push(node);
   }
-  removeChild(paragraph, paragraph);
+  paragraph.children = paragraph.children.filter((child) => !carried.includes(child));
+  keepSection(previous, paragraph);
   removeElement(paragraph);
   previous.selfClosing = false;
   model.context.forgetSubtree(previous);
   return true;
+};
+
+export const keepSection = (target: XmlElement, removed: XmlElement): void => {
+  const section = takeProperty(findOrderedChild(removed, PARAGRAPH_PROPERTY_LOCAL_NAME), 'sectPr');
+  if (section === undefined) return;
+  const properties = ensureParagraphProperties(target);
+  takeProperty(properties, 'sectPr');
+  insertOrdered(properties, section);
 };
 
 const writeOnOff = (properties: XmlElement, localName: string, value: boolean): void => {
@@ -653,6 +803,7 @@ const writeOnOff = (properties: XmlElement, localName: string, value: boolean): 
 };
 
 export const applyRunPatchToProperties = (properties: XmlElement, patch: RunFormatPatch): void => {
+  if (patch.clear === true) properties.children = [];
   const props = RunProperties.of(properties);
   if (patch.bold !== undefined) writeOnOff(properties, 'b', patch.bold);
   if (patch.italic !== undefined) writeOnOff(properties, 'i', patch.italic);
@@ -668,6 +819,7 @@ export const applyRunPatchToProperties = (properties: XmlElement, patch: RunForm
     const fonts = props.fonts;
     fonts.ascii = patch.fontFamily;
     fonts.hAnsi = patch.fontFamily;
+    fonts.cs = patch.fontFamily;
   }
 };
 

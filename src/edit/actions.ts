@@ -39,7 +39,12 @@ import {
   startOf,
 } from './selection.js';
 import type { EditSession, ParagraphSlot } from './session.js';
-import { listKindAt, listLevelOf, setListLevel } from './list.js';
+import { listKindAt, listLevelOf, removeList, setListLevel } from './list.js';
+import { ParagraphProperties } from '../model/index.js';
+import { twip } from '../units/index.js';
+import { keepSection } from './mutation.js';
+import { removeSelected } from './removal.js';
+import { cellTrailOf, scopeOf, selectedRanges, slotsWithin, tableBlockOf } from './scope.js';
 
 export interface EditActionHost {
   readonly session: EditSession;
@@ -47,6 +52,8 @@ export interface EditActionHost {
   readonly goalX: Mp | undefined;
   readonly editable: boolean;
   readonly formattable: boolean;
+  readonly typing: RunFormatPatch | undefined;
+  setTyping(patch: RunFormatPatch | undefined): void;
 }
 
 export interface ActionResult {
@@ -106,96 +113,254 @@ const selectionAction = (
 
 const rangeAt = (host: EditActionHost): DocRange => rangeAsDocRange(host.selection);
 
-export const insertText = (host: EditActionHost, text: string): ActionResult => {
-  if (!host.editable || text === '') return NO_CHANGE;
-  const session = host.session;
-  const range = rangeAt(host);
-  const at = range.start;
-  if (!isCollapsed(host.selection) && !session.deleteRange(range)) return NO_CHANGE;
-  if (!session.insertText({ start: at, end: at }, text)) return NO_CHANGE;
-  const after = docPos((at as number) + text.length);
-  return rangeAction(session, { start: at, end: after }, caretSelection(after, 'downstream'), 'input');
+interface Opening {
+  readonly at: DocPos;
+  readonly structural: boolean;
+}
+
+const openingOf = (host: EditActionHost): Opening | undefined => {
+  if (isCollapsed(host.selection)) return { at: host.selection.focus, structural: false };
+  const scope = scopeOf(host.session, host.selection);
+  const at = removeSelected(host.session, host.selection);
+  return at === undefined ? undefined : { at, structural: scope.kind !== 'text' };
 };
 
-export const insertTab = (host: EditActionHost): ActionResult => {
+const afterEdit = (
+  session: EditSession,
+  from: DocPos,
+  to: DocPos,
+  structural: boolean,
+): ActionResult =>
+  rangeAction(
+    session,
+    { start: from, end: to },
+    caretSelection(to, 'downstream'),
+    'input',
+    structural ? containerInvalidation() : undefined,
+  );
+
+export const insertText = (
+  host: EditActionHost,
+  text: string,
+  replace?: DocRange,
+): ActionResult => {
+  if (!host.editable || text === '') return NO_CHANGE;
+  const session = host.session;
+  const typing = host.typing;
+  let opening: Opening | undefined;
+  if (replace === undefined) {
+    opening = openingOf(host);
+  } else {
+    if (replace.end > replace.start) session.deleteRange(replace);
+    opening = { at: replace.start, structural: false };
+  }
+  if (opening === undefined) return NO_CHANGE;
+  const at = opening.at;
+  if (!session.insertText({ start: at, end: at }, text, typing)) return NO_CHANGE;
+  const after = docPos((at as number) + text.length);
+  if (typing !== undefined) host.setTyping(undefined);
+  return afterEdit(session, at, after, opening.structural);
+};
+
+const insertOne = (
+  host: EditActionHost,
+  write: (session: EditSession, at: DocRange) => boolean,
+  structural: boolean,
+): ActionResult => {
   if (!host.editable) return NO_CHANGE;
   const session = host.session;
-  const range = rangeAt(host);
-  const at = range.start;
-  if (!isCollapsed(host.selection) && !session.deleteRange(range)) return NO_CHANGE;
-  if (!session.insertTab({ start: at, end: at })) return NO_CHANGE;
-  const after = docPos((at as number) + 1);
-  return rangeAction(session, { start: at, end: after }, caretSelection(after, 'downstream'), 'input');
+  const opening = openingOf(host);
+  if (opening === undefined) return NO_CHANGE;
+  const at = opening.at;
+  if (!write(session, { start: at, end: at })) return NO_CHANGE;
+  return afterEdit(session, at, docPos((at as number) + 1), structural || opening.structural);
 };
+
+export const insertTab = (host: EditActionHost): ActionResult =>
+  insertOne(host, (session, at) => session.insertTab(at), false);
 
 export const insertBreak = (
   host: EditActionHost,
   kind: 'line' | 'page' | 'column',
+): ActionResult => insertOne(host, (session, at) => session.insertBreak(at, kind), true);
+
+export const deleteSelection = (
+  host: EditActionHost,
+  mode: 'content' | 'structure' = 'content',
 ): ActionResult => {
-  if (!host.editable) return NO_CHANGE;
+  if (!host.editable || isCollapsed(host.selection)) return NO_CHANGE;
   const session = host.session;
-  const range = rangeAt(host);
-  const at = range.start;
-  if (!isCollapsed(host.selection) && !session.deleteRange(range)) return NO_CHANGE;
-  if (!session.insertBreak({ start: at, end: at }, kind)) return NO_CHANGE;
-  const after = docPos((at as number) + 1);
+  const at = removeSelected(session, host.selection, mode);
+  if (at === undefined) return NO_CHANGE;
   return rangeAction(
     session,
-    { start: at, end: after },
-    caretSelection(after, 'downstream'),
+    { start: at, end: at },
+    caretSelection(at, 'downstream'),
     'input',
     containerInvalidation(),
   );
 };
 
-export const deleteSelection = (host: EditActionHost): ActionResult => {
-  if (!host.editable) return NO_CHANGE;
-  const session = host.session;
-  if (isCollapsed(host.selection)) return NO_CHANGE;
-  const range = rangeAt(host);
-  if (!session.deleteRange(range)) return NO_CHANGE;
-  return rangeAction(
-    session,
-    range,
-    caretSelection(range.start, 'downstream'),
-    'input',
-    containerInvalidation(),
-  );
-};
-
-const joinResult = (
-  session: EditSession,
-  previousStart: DocPos,
-  previousTextEnd: DocPos,
-  tail: DocPos,
-): ActionResult =>
+const restyled = (session: EditSession, slot: ParagraphSlot, caret: DocPos): ActionResult =>
   rangeAction(
     session,
-    { start: previousStart, end: tail },
-    caretSelection(previousTextEnd, 'upstream'),
+    { start: slot.start, end: slot.end },
+    caretSelection(caret, 'downstream'),
     'input',
     containerInvalidation(),
   );
 
-const outdentList = (host: EditActionHost, slot: ParagraphSlot): ActionResult | undefined => {
+const leaveList = (
+  host: EditActionHost,
+  slot: ParagraphSlot,
+  step: 'outdent' | 'keepIndent' | 'clear',
+): ActionResult | undefined => {
   const session = host.session;
   const model = session.model;
   if (listKindAt(model, slot.element) === undefined) return undefined;
-  if (listLevelOf(model, slot.element) <= 0) return undefined;
-  let outdented = false;
   session.changeRegions(() => {
     session.changeNumbering(() => {
-      outdented = setListLevel(model, [slot.element], { delta: -1 });
+      if (step === 'outdent' && listLevelOf(model, slot.element) > 0) {
+        setListLevel(model, [slot.element], { delta: -1 });
+        return;
+      }
+      removeList(model, [slot.element]);
+      if (step === 'keepIndent') return;
+      const indentation = ParagraphProperties.inOwner(slot.element).indentation;
+      indentation.left = undefined;
+      indentation.firstLine = undefined;
+      indentation.hanging = undefined;
     });
   });
-  if (!outdented) return undefined;
+  session.touched(slot.story);
+  return restyled(session, slot, host.selection.focus);
+};
+
+const INDENT_STEP_TWIPS = 720;
+
+const reduceIndent = (host: EditActionHost, slot: ParagraphSlot): ActionResult | undefined => {
+  const session = host.session;
+  const direct = ParagraphProperties.inOwner(slot.element).indentation;
+  const firstLine = (direct.firstLine as number | undefined) ?? 0;
+  const left = (direct.left as number | undefined) ?? 0;
+  if (firstLine <= 0 && left <= 0) return undefined;
+  if (firstLine > 0) direct.firstLine = undefined;
+  else {
+    const next = Math.max(0, Math.ceil(left / INDENT_STEP_TWIPS - 1) * INDENT_STEP_TWIPS);
+    direct.left = next === 0 ? undefined : twip(next);
+    direct.hanging = undefined;
+  }
+  session.touched(slot.story);
+  return restyled(session, slot, host.selection.focus);
+};
+
+const dropParagraph = (session: EditSession, slot: ParagraphSlot): void => {
+  const element = slot.element;
+  const parent = element.parent;
+  if (parent === undefined) return;
+  const next = session.slots()[slot.index + 1];
+  if (next !== undefined) keepSection(next.element, element);
+  parent.children = parent.children.filter((child) => child !== element);
+  element.parent = undefined;
+  session.model.context.forgetSubtree(parent);
+  session.touched(slot.story);
+};
+
+const neighbourOf = (
+  session: EditSession,
+  slot: ParagraphSlot,
+  delta: 1 | -1,
+): { readonly kind: 'paragraph'; readonly slot: ParagraphSlot } | { readonly kind: 'table'; readonly slot: ParagraphSlot } | undefined => {
+  const other = session.slots()[slot.index + delta];
+  if (other === undefined || other.story !== slot.story) return undefined;
+  if (other.container === slot.container) return { kind: 'paragraph', slot: other };
+  const inner = cellTrailOf(other.element);
+  return inner.length > cellTrailOf(slot.element).length ? { kind: 'table', slot: other } : undefined;
+};
+
+const selectTableAt = (session: EditSession, slot: ParagraphSlot, depth: number): ActionResult => {
+  const table = cellTrailOf(slot.element)[depth]?.table;
+  const block = table === undefined ? undefined : tableBlockOf(session, table, slot.story);
+  if (block === undefined) return NO_CHANGE;
+  const slots = slotsWithin(session, new Set(block.cells.map((entry) => entry.cell.element)));
+  const first = slots[0];
+  const last = slots[slots.length - 1];
+  if (first === undefined || last === undefined) return NO_CHANGE;
+  return selectionAction(selectionOf(first.start, last.textEnd, 'downstream'), 'set');
+};
+
+const joinBackward = (host: EditActionHost, slot: ParagraphSlot): ActionResult => {
+  const session = host.session;
+  const neighbour = neighbourOf(session, slot, -1);
+  if (neighbour === undefined) return NO_CHANGE;
+  if (neighbour.kind === 'table') {
+    return selectTableAt(session, neighbour.slot, cellTrailOf(slot.element).length);
+  }
+  const previous = neighbour.slot;
+  if (previous.length === 0) {
+    dropParagraph(session, previous);
+    return restyled(session, previous, previous.start);
+  }
+  if (!session.joinWithPrevious(slot.start)) return NO_CHANGE;
   return rangeAction(
     session,
-    { start: slot.start, end: slot.end },
-    host.selection,
+    { start: previous.start, end: slot.end },
+    caretSelection(previous.textEnd, 'downstream'),
     'input',
     containerInvalidation(),
   );
+};
+
+const joinForward = (host: EditActionHost, slot: ParagraphSlot): ActionResult => {
+  const session = host.session;
+  const neighbour = neighbourOf(session, slot, 1);
+  if (neighbour === undefined) return NO_CHANGE;
+  if (neighbour.kind === 'table') {
+    if (slot.length > 0) {
+      return selectTableAt(session, neighbour.slot, cellTrailOf(slot.element).length);
+    }
+    dropParagraph(session, slot);
+    return restyled(session, slot, slot.start);
+  }
+  if (slot.length === 0) {
+    dropParagraph(session, slot);
+    return restyled(session, slot, slot.start);
+  }
+  if (!session.joinAt(slot.start)) return NO_CHANGE;
+  return restyled(session, slot, slot.textEnd);
+};
+
+const edgeAction = (
+  host: EditActionHost,
+  direction: 'backward' | 'forward',
+): ActionResult | undefined => {
+  const target = host.session.resolve(host.selection.focus);
+  if (target === undefined) return NO_CHANGE;
+  const slot = target.slot;
+  if (direction === 'forward') {
+    return target.offset >= slot.length ? joinForward(host, slot) : undefined;
+  }
+  if (target.offset > 0) return undefined;
+  return (
+    leaveList(host, slot, 'keepIndent') ?? reduceIndent(host, slot) ?? joinBackward(host, slot)
+  );
+};
+
+const deleteTowards = (
+  host: EditActionHost,
+  direction: 'backward' | 'forward',
+  edge: DocPos,
+): ActionResult => {
+  const session = host.session;
+  const pos = host.selection.focus;
+  const slot = session.resolve(pos)?.slot;
+  if (slot === undefined) return NO_CHANGE;
+  const range =
+    direction === 'backward'
+      ? { start: docPos(Math.max(edge, slot.start)), end: pos }
+      : { start: pos, end: docPos(Math.min(edge, slot.textEnd)) };
+  if (range.end <= range.start || !session.deleteRange(range)) return NO_CHANGE;
+  return rangeAction(session, range, caretSelection(range.start, 'downstream'), 'input');
 };
 
 export const deleteCharacter = (
@@ -203,96 +368,93 @@ export const deleteCharacter = (
   direction: 'backward' | 'forward',
 ): ActionResult => {
   if (!host.editable) return NO_CHANGE;
-  const session = host.session;
-  if (!isCollapsed(host.selection)) return deleteSelection(host);
-  const pos = host.selection.focus;
-  const target = session.resolve(pos);
-  if (target === undefined) return NO_CHANGE;
-  const slot = target.slot;
-  if (target.offset === 0) {
-    if (direction === 'backward') {
-      const outdented = outdentList(host, slot);
-      if (outdented !== undefined) return outdented;
-    }
-    const previous = session.slots()[slot.index - 1];
-    if (previous === undefined || previous.container !== slot.container) return NO_CHANGE;
-    if (!session.joinWithPrevious(slot.start)) return NO_CHANGE;
-    return joinResult(session, previous.start, previous.textEnd, slot.end);
+  if (!isCollapsed(host.selection)) {
+    return deleteSelection(host, direction === 'backward' ? 'structure' : 'content');
   }
-  if (direction === 'forward' && target.offset >= slot.length) return NO_CHANGE;
-  const edge =
-    direction === 'backward'
-      ? boundaryBefore(session.index, pos)
-      : boundaryAfter(session.index, pos);
-  const range =
-    direction === 'backward' ? { start: edge, end: pos } : { start: pos, end: edge };
-  if ((range.end as number) <= (range.start as number)) return NO_CHANGE;
-  if (!session.deleteRange(range)) return NO_CHANGE;
-  return rangeAction(session, range, caretSelection(range.start, 'downstream'), 'input');
+  const index = host.session.index;
+  const pos = host.selection.focus;
+  return (
+    edgeAction(host, direction) ??
+    deleteTowards(
+      host,
+      direction,
+      direction === 'backward' ? boundaryBefore(index, pos) : boundaryAfter(index, pos),
+    )
+  );
 };
 
 export const deleteWord = (host: EditActionHost, direction: 'backward' | 'forward'): ActionResult => {
   if (!host.editable) return NO_CHANGE;
-  const session = host.session;
-  if (!isCollapsed(host.selection)) return deleteSelection(host);
+  if (!isCollapsed(host.selection)) return deleteCharacter(host, direction);
+  const index = host.session.index;
   const pos = host.selection.focus;
-  const target = session.resolve(pos);
-  if (target === undefined) return NO_CHANGE;
-  if (target.offset === 0 && direction === 'backward') return deleteCharacter(host, direction);
-  const edge =
-    direction === 'backward'
-      ? wordBoundaryBefore(session.index, pos)
-      : wordBoundaryAfter(session.index, pos);
-  const range = direction === 'backward' ? { start: edge, end: pos } : { start: pos, end: edge };
-  if ((range.end as number) <= (range.start as number)) return NO_CHANGE;
-  const crosses = (edge as number) < (target.slot.start as number);
-  if (!session.deleteRange(range)) return NO_CHANGE;
-  return rangeAction(
-    session,
-    range,
-    caretSelection(range.start, 'upstream'),
-    'input',
-    crosses ? containerInvalidation() : undefined,
+  return (
+    edgeAction(host, direction) ??
+    deleteTowards(
+      host,
+      direction,
+      direction === 'backward' ? wordBoundaryBefore(index, pos) : wordBoundaryAfter(index, pos),
+    )
   );
 };
 
 export const splitParagraph = (host: EditActionHost): ActionResult => {
   if (!host.editable) return NO_CHANGE;
   const session = host.session;
-  const range = rangeAt(host);
-  const at = range.start;
-  if (!isCollapsed(host.selection) && !session.deleteRange(range)) return NO_CHANGE;
+  if (isCollapsed(host.selection)) {
+    const slot = session.resolve(host.selection.focus)?.slot;
+    if (slot !== undefined && slot.length === 0) {
+      const left = leaveList(host, slot, listLevelOf(session.model, slot.element) > 0 ? 'outdent' : 'clear');
+      if (left !== undefined) return left;
+    }
+  }
+  const opening = openingOf(host);
+  if (opening === undefined) return NO_CHANGE;
+  const at = opening.at;
   if (!session.splitAt(at)) return NO_CHANGE;
-  const after = docPos((at as number) + 1);
-  return rangeAction(
-    session,
-    { start: at, end: after },
-    caretSelection(after, 'downstream'),
-    'input',
-    containerInvalidation(),
-  );
+  return afterEdit(session, at, docPos((at as number) + 1), true);
 };
 
 export const joinParagraph = (host: EditActionHost): ActionResult => {
   if (!host.editable) return NO_CHANGE;
-  const session = host.session;
-  const range = rangeAt(host);
-  if (!isCollapsed(host.selection)) {
-    session.deleteRange(range);
-    return NO_CHANGE;
-  }
-  const target = session.resolve(range.start);
-  if (target === undefined) return NO_CHANGE;
-  const next = session.slots()[target.slot.index + 1];
-  if (next === undefined || next.container !== target.slot.container) return NO_CHANGE;
-  if (!session.joinAt(range.start)) return NO_CHANGE;
-  return rangeAction(
-    session,
-    { start: target.slot.start, end: next.end },
-    caretSelection(docPos((target.slot.start as number) + target.offset), 'upstream'),
-    'input',
-    containerInvalidation(),
+  if (!isCollapsed(host.selection)) return deleteSelection(host);
+  const slot = host.session.resolve(host.selection.focus)?.slot;
+  if (slot === undefined) return NO_CHANGE;
+  const result = joinForward(host, slot);
+  return result.changed ? { ...result, selection: host.selection } : result;
+};
+
+const formatted = (host: EditActionHost, structural: boolean): ActionResult =>
+  rangeAction(
+    host.session,
+    rangeAt(host),
+    host.selection,
+    'set',
+    structural || host.session.spansContainers(rangeAt(host)) ? containerInvalidation() : undefined,
   );
+
+const acrossSelection = (
+  host: EditActionHost,
+  write: (range: DocRange) => boolean,
+): boolean => {
+  let changed = false;
+  for (const range of selectedRanges(host.session, host.selection)) {
+    if (write(range)) changed = true;
+  }
+  return changed;
+};
+
+const applyTyping = (host: EditActionHost, patch: RunFormatPatch): ActionResult => {
+  const session = host.session;
+  const slot = session.resolve(host.selection.focus)?.slot;
+  if (slot !== undefined && slot.length === 0) {
+    const pos = { start: host.selection.focus, end: host.selection.focus };
+    const changed =
+      patch.clear === true ? session.clearRunFormatting(pos) : session.applyRunFormat(pos, patch);
+    return changed ? formatted(host, false) : NO_CHANGE;
+  }
+  host.setTyping({ ...host.typing, ...patch });
+  return selectionAction(host.selection, 'set');
 };
 
 export const toggleRunFormat = (
@@ -302,26 +464,30 @@ export const toggleRunFormat = (
 ): ActionResult => {
   if (!host.formattable) return NO_CHANGE;
   const session = host.session;
-  const range = rangeAt(host);
-  const state = markStateOver(session.model, session, range, (resolved) => read(marksFrom(resolved)));
-  if (!session.applyRunFormat(range, patch(state !== 'on'))) return NO_CHANGE;
-  return rangeAction(session, range, host.selection, 'set');
+  if (isCollapsed(host.selection)) {
+    const marks = activeMarks(host);
+    return applyTyping(host, patch(marks === undefined || !read(marks)));
+  }
+  const states = selectedRanges(session, host.selection).map((range) =>
+    markStateOver(session.model, session, range, (resolved) => read(marksFrom(resolved))),
+  );
+  const next = patch(!states.every((state) => state === 'on'));
+  if (!acrossSelection(host, (range) => session.applyRunFormat(range, next))) return NO_CHANGE;
+  return formatted(host, false);
 };
 
 export const setRunFormat = (host: EditActionHost, patch: RunFormatPatch): ActionResult => {
   if (!host.formattable) return NO_CHANGE;
-  const session = host.session;
-  const range = rangeAt(host);
-  if (!session.applyRunFormat(range, patch)) return NO_CHANGE;
-  return rangeAction(session, range, host.selection, 'set');
+  if (isCollapsed(host.selection)) return applyTyping(host, patch);
+  const changed = acrossSelection(host, (range) => host.session.applyRunFormat(range, patch));
+  return changed ? formatted(host, false) : NO_CHANGE;
 };
 
 export const clearRunFormatting = (host: EditActionHost): ActionResult => {
   if (!host.formattable) return NO_CHANGE;
-  const session = host.session;
-  const range = rangeAt(host);
-  if (!session.clearRunFormatting(range)) return NO_CHANGE;
-  return rangeAction(session, range, host.selection, 'set');
+  if (isCollapsed(host.selection)) return applyTyping(host, { clear: true });
+  const changed = acrossSelection(host, (range) => host.session.clearRunFormatting(range));
+  return changed ? formatted(host, false) : NO_CHANGE;
 };
 
 export const setParagraphFormat = (
@@ -329,18 +495,14 @@ export const setParagraphFormat = (
   patch: ParagraphFormatPatch,
 ): ActionResult => {
   if (!host.formattable) return NO_CHANGE;
-  const session = host.session;
-  const range = rangeAt(host);
-  if (!session.applyParagraphFormat(range, patch)) return NO_CHANGE;
-  return rangeAction(session, range, host.selection, 'set', containerInvalidation());
+  const changed = acrossSelection(host, (range) => host.session.applyParagraphFormat(range, patch));
+  return changed ? formatted(host, true) : NO_CHANGE;
 };
 
 export const clearParagraphFormatting = (host: EditActionHost): ActionResult => {
   if (!host.formattable) return NO_CHANGE;
-  const session = host.session;
-  const range = rangeAt(host);
-  if (!session.clearParagraphFormatting(range)) return NO_CHANGE;
-  return rangeAction(session, range, host.selection, 'set', containerInvalidation());
+  const changed = acrossSelection(host, (range) => host.session.clearParagraphFormatting(range));
+  return changed ? formatted(host, true) : NO_CHANGE;
 };
 
 export const moveCaret = (
@@ -522,8 +684,12 @@ export const toggleState = (
     read(marksFrom(resolved)),
   );
 
-export const activeMarks = (host: EditActionHost): RunMarks | undefined =>
-  marksAt(host.session.model, host.session, host.selection.focus);
+export const activeMarks = (host: EditActionHost): RunMarks | undefined => {
+  const marks = marksAt(host.session.model, host.session, host.selection.focus);
+  const typing = host.typing;
+  if (marks === undefined || typing === undefined) return marks;
+  return { ...marks, ...typing };
+};
 
 export const activeParagraphMarks = (host: EditActionHost): ParagraphMarks | undefined =>
   paragraphMarksAt(host.session.model, host.session, host.selection.focus);

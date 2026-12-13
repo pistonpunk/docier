@@ -241,7 +241,7 @@ describe('the page a region caret was placed on', () => {
     }
   };
 
-  it('takes the page from a real pointer press in the footer', async () => {
+  it('enters the footer of the page that was double-clicked', async () => {
     const handle = await editorOf({ footer: FOOTER, fillers: 25 });
     stubPageRects(handle);
 
@@ -251,10 +251,13 @@ describe('the page a region caret was placed on', () => {
     const clientX = toCssPx(mp((box.x as number) + 100), 1);
     const clientY = 2 * PAGE_HEIGHT_PX + toCssPx(mp((box.y as number) + 100), 1);
 
-    const press = new Event('pointerdown', { bubbles: true, cancelable: true });
-    Object.assign(press, { clientX, clientY, button: 0, shiftKey: false });
-    surface.dispatchEvent(press);
-    await Promise.resolve();
+    for (let press = 0; press < 2; press += 1) {
+      const event = new Event('pointerdown', { bubbles: true, cancelable: true });
+      Object.assign(event, { clientX, clientY, button: 0, buttons: 1, shiftKey: false });
+      surface.dispatchEvent(event);
+      document.dispatchEvent(new Event('pointerup', { bubbles: true }));
+      await Promise.resolve();
+    }
 
     expect(handle.selection.page).toBe(2);
 
@@ -487,56 +490,28 @@ describe('the body and a region are independent', () => {
 });
 
 describe('an operation that would leave a story', () => {
-  it('refuses a delete that runs from the header into the body', async () => {
+  it('keeps a selection that starts in the header inside the header', async () => {
     const handle = await editorOf({ header: paragraphText('Head') });
     await run(handle, 'selection.setCaret', { pos: 0 });
     await run(handle, 'insert.header');
     const header = spanOf(handle, HEADER_ID);
 
     await run(handle, 'selection.setRange', { anchor: inside(header.start, 2), focus: 2 });
+    await run(handle, 'edit.deleteSelection');
 
-    expect(handle.commands.isEnabled('docier.command.edit.deleteSelection')).toBe(false);
-    expect(reasonOf(handle, 'docier.command.edit.deleteSelection')).toContain('one story at a time');
-
-    const blocked = await handle.commands.execute('docier.command.edit.deleteSelection');
-    expect(blocked.status).toBe('blocked');
-    expect(blocked.status === 'blocked' ? blocked.reason : '').toContain('one story at a time');
-    expect(slotTexts(handle, HEADER_ID)).toEqual(['Head']);
+    expect(slotTexts(handle, HEADER_ID)).toEqual(['ad']);
     expect(bodySlotTexts(handle)).toEqual(['filler 0', 'filler 1']);
   });
 
-  it('refuses typing over a selection that spans two stories', async () => {
+  it('does not delete into the body from the near edge of the header', async () => {
     const handle = await editorOf({ header: paragraphText('Head') });
     await run(handle, 'selection.setCaret', { pos: 0 });
     await run(handle, 'insert.header');
-    const header = spanOf(handle, HEADER_ID);
+    await run(handle, 'selection.setCaret', { pos: spanOf(handle, HEADER_ID).start });
+    await run(handle, 'edit.deleteBackward');
 
-    await run(handle, 'selection.setRange', { anchor: inside(header.start, 1), focus: 1 });
-
-    expect(handle.commands.isEnabled('docier.command.edit.insertText')).toBe(false);
-    expect(reasonOf(handle, 'docier.command.edit.insertText')).toContain('one story at a time');
-  });
-
-  it('refuses a selection that runs from the header into the footer', async () => {
-    const handle = await editorOf({ header: paragraphText('Head'), footer: paragraphText('Foot') });
-    const header = spanOf(handle, HEADER_ID);
-    const footer = spanOf(handle, FOOTER_ID);
-
-    await run(handle, 'selection.setRange', { anchor: header.end, focus: footer.start });
-
-    expect(handle.commands.isEnabled('docier.command.edit.deleteSelection')).toBe(false);
-    expect(reasonOf(handle, 'docier.command.edit.deleteSelection')).toContain('one story at a time');
-    expect(handle.commands.isEnabled('docier.command.edit.joinParagraph')).toBe(false);
-  });
-
-  it('refuses a delete at the near edge of the story', async () => {
-    const handle = await editorOf({ header: paragraphText('Head') });
-    await run(handle, 'selection.setCaret', { pos: 0 });
-    await run(handle, 'insert.header');
-
-    expect(handle.commands.isEnabled('docier.command.edit.deleteBackward')).toBe(false);
-    expect(reasonOf(handle, 'docier.command.edit.deleteBackward')).toContain('start of this header');
-    expect(handle.commands.isEnabled('docier.command.edit.deleteForward')).toBe(true);
+    expect(slotTexts(handle, HEADER_ID)).toEqual(['Head']);
+    expect(bodySlotTexts(handle)).toEqual(['filler 0', 'filler 1']);
   });
 
   it('still edits one paragraph of the body at a time', async () => {

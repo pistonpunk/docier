@@ -1,4 +1,5 @@
 import type { DocPos, LayoutOptions, LayoutResult } from '../layout/index.js';
+import { docPos } from '../layout/index.js';
 import type { Mp } from '../units/index.js';
 import { fromCssPx, mp } from '../units/index.js';
 import type { XmlNode } from '../ooxml/xml/index.js';
@@ -16,7 +17,9 @@ import type {
 } from '../render/index.js';
 import type { EditSession, EditSnapshot, ParagraphSlot } from '../edit/session.js';
 import { createEditSession } from '../edit/session.js';
+import type { RunFormatPatch } from '../edit/mutation.js';
 import { paragraphLength } from '../edit/mutation.js';
+import { keepInStory, snapToUnits } from '../edit/units.js';
 import type { ParagraphIndents } from '../edit/inspect.js';
 import { indentsAt } from '../edit/inspect.js';
 import type { EditSelection, SelectionReason } from '../edit/selection.js';
@@ -126,6 +129,8 @@ interface TransactionState {
   readonly commitHooks: (() => void)[];
   readonly rollbackHooks: (() => void)[];
 }
+
+const INSERT_TEXT = 'docier.command.edit.insertText';
 
 const COALESCING_COMMANDS: readonly string[] = [
   'docier.command.edit.insertText',
@@ -369,6 +374,9 @@ export const createEditor = (
   let pending: EditSelection | undefined = undefined;
   let pendingReason: SelectionReason = 'set';
   let goalX: Mp | undefined = undefined;
+  let typing: RunFormatPatch | undefined = undefined;
+  let typingTouched = false;
+  let typingGroup = 0;
   let suppressHistory = false;
   let selection: EditSelection = caretSelection(0 as DocPos, 'downstream');
   let diagnostics: Diagnostic[] = [...merged.report.warnings];
@@ -631,6 +639,13 @@ export const createEditor = (
     get formattable(): boolean {
       return session !== undefined && !settings.permissions.readOnly;
     },
+    get typing(): RunFormatPatch | undefined {
+      return typing;
+    },
+    setTyping: (patch) => {
+      typing = patch;
+      typingTouched = true;
+    },
     setSelection: (next, reason, goal) => {
       pending = next;
       pendingReason = reason;
@@ -751,6 +766,24 @@ export const createEditor = (
     savePoint: history.savePoint,
   });
 
+  const coalesceKeyOf = (
+    active: EditSession,
+    commandId: CommandId,
+    after: EditSelection,
+  ): string | undefined => {
+    if (!COALESCING_COMMANDS.includes(commandId)) return undefined;
+    if (commandId !== INSERT_TEXT) return commandId;
+    const target = active.resolve(after.focus);
+    if (target !== undefined && target.offset > 1) {
+      const typed = active.textOf({
+        start: docPos(after.focus - 2),
+        end: after.focus,
+      });
+      if (/^\s\S$/.test(typed)) typingGroup += 1;
+    }
+    return `${commandId}:${String(typingGroup)}`;
+  };
+
   const pushHistory = (
     active: TransactionState,
     info: CommitInfo,
@@ -765,8 +798,7 @@ export const createEditor = (
     const continuous =
       top !== undefined &&
       (top.selectionAfter.focus as number) === (active.selectionBefore.anchor as number);
-    const requested =
-      info.coalesceKey ?? (COALESCING_COMMANDS.includes(info.commandId) ? info.commandId : undefined);
+    const requested = info.coalesceKey ?? coalesceKeyOf(activeSession, info.commandId, selectionAfter);
     const key = continuous || top === undefined ? requested : undefined;
     const entry: HistoryEntryInit = {
       label: info.label,
@@ -843,6 +875,9 @@ export const createEditor = (
       }
       return beginTransaction(id, declared);
     },
+    get typingChanged(): boolean {
+      return typingTouched;
+    },
     commit: (transaction: CommandTransaction, info: CommitInfo): CommitResult => {
       if (joinedTransactions.has(transaction)) {
         joinedTransactions.delete(transaction);
@@ -898,7 +933,17 @@ export const createEditor = (
         if (clamped.moved) reason = 'clamped';
       }
       pending = undefined;
-      if (resolved !== undefined) selection = resolved;
+      if (resolved !== undefined) {
+        const kept = snapToUnits(
+          activeSession,
+          keepInStory(activeSession, resolved),
+          previousSelection.focus,
+        );
+        resolved = kept;
+        selection = kept;
+      }
+      const typingChanged = typingTouched;
+      typingTouched = false;
       if (changed) {
         let patches: readonly DocChangePatch[] | undefined;
         const bodyBefore = active.historyBefore?.body ?? [];
@@ -925,7 +970,8 @@ export const createEditor = (
         });
       }
       const selectionMoved = resolved !== undefined && !selectionEquals(previousSelection, resolved);
-      if (selectionMoved) {
+      if (selectionMoved && !typingChanged && reason !== 'input') typing = undefined;
+      if (selectionMoved || typingChanged) {
         bus.bus.emit('docier:selection:change', {
           ...envelope(),
           transactionId: active.id,
@@ -1126,6 +1172,9 @@ export const createEditor = (
     get zoom(): number {
       return zoom;
     },
+    get editable(): boolean {
+      return !settings.permissions.readOnly;
+    },
   };
 
   const detach = (): void => {
@@ -1154,6 +1203,7 @@ export const createEditor = (
       initials: settings.author.initials,
     });
     session = created;
+    typing = undefined;
     selection = caretSelection(created.index.documentStart, 'downstream');
     revision += 1;
     paint(true);

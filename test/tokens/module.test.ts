@@ -100,6 +100,7 @@ const harness = async (
       },
       mutate: <T>(fn: () => MutationOutcome<T>): T => transaction.mutate(fn),
     }),
+    typingChanged: false,
     begin: (id, invalidation): CommandTransaction => {
       const state = { changed: false };
       return {

@@ -1,16 +1,12 @@
-import type { DocPos, DocRange, PageFragment } from '../layout/index.js';
-import type { CaretGeometry, CommandRegistry, TextAffinity } from '../api/types.js';
+import type { CommandRegistry, ExecuteOptions, TextAffinity } from '../api/types.js';
+import type { DocPos, DocRange, StoryId } from '../layout/index.js';
+import { docPos } from '../layout/index.js';
+import { fromCssPx, toCssPx } from '../units/index.js';
 import { ATTR } from '../render/dom.js';
-import { MP_PER_TWIP, fromCssPx, mp, mpToTwip, toCssPx } from '../units/index.js';
-import type { Mp } from '../units/index.js';
-import type { CaretStopEntry, LineEntry, PositionIndex } from './positions.js';
-import { caretGeometryOf, clientToPage, hitTestPage, pageToViewport, stopsOfLine } from './caret.js';
-import type { SheetOffset } from './caret.js';
-import type { EditSession } from './session.js';
-import type { EditSelection } from './selection.js';
-import { endOf, isCollapsed, rangeAsDocRange, startOf } from './selection.js';
-import type { ObjectBox } from './objects.js';
-import { clearObjectSelection, findObjectBox, objectBoxAt, objectSelectionOf } from './objects.js';
+import type { PagePoint } from './caret.js';
+import type { ClipboardDataLike } from './clipboard/types.js';
+import { firstImageFile, imageArgsOf } from './image-file.js';
+import { listKindAt } from './list.js';
 import type { HandleBox, ObjectHandle } from './object-resize.js';
 import {
   HANDLE_CURSORS,
@@ -20,9 +16,23 @@ import {
   handlePointsOf,
   startObjectResize,
 } from './object-resize.js';
-import { listKindAt } from './list.js';
-import type { ClipboardDataLike } from './clipboard/types.js';
-import { firstImageFile, imageArgsOf } from './image-file.js';
+import type { ObjectBox } from './objects.js';
+import { clearObjectSelection, findObjectBox, objectBoxAt, objectSelectionOf } from './objects.js';
+import { cellTrailOf } from './scope.js';
+import type { EditSelection } from './selection.js';
+import { isCollapsed, rangeAsDocRange } from './selection.js';
+import type { EditSession } from './session.js';
+import type { DragPoint } from './view/drag.js';
+import { startDrag } from './view/drag.js';
+import type { Geometry, LocatedPoint } from './view/geometry.js';
+import { createGeometry } from './view/geometry.js';
+import { hitAt, lineAtPoint, tablesOf } from './view/hit.js';
+import { actionFor, commandForInput, keyNameOf } from './view/keys.js';
+import { createCaretLayer, placedCaret, px, selectionBoxes, styleOf } from './view/paint.js';
+import type { TableEdge } from './view/table-edges.js';
+import { anchorPointOf, resizeColumns, resizeRow, tableEdgeAt } from './view/table-edges.js';
+import { wordAt } from './words.js';
+import { spanText } from './positions.js';
 
 export interface InputHost {
   readonly root: HTMLElement;
@@ -31,660 +41,581 @@ export interface InputHost {
   readonly session: EditSession | undefined;
   readonly selection: EditSelection;
   readonly zoom: number;
+  readonly editable: boolean;
 }
 
 export interface InputHandle {
   refresh(): void;
   reveal(): void;
   focus(): void;
+  readonly focused: boolean;
   dispose(): void;
 }
 
-interface ClipboardEventLike {
-  readonly clipboardData?: ClipboardDataLike | undefined;
-}
+type Unit = 'character' | 'word' | 'paragraph' | 'line';
 
-interface DataTransferEventLike {
-  readonly dataTransfer?: ClipboardDataLike | undefined;
-  readonly clientX?: number | undefined;
-  readonly clientY?: number | undefined;
-}
-
-const DRAG_THRESHOLD_PX = 4;
-const OVERLAY_Z_INDEX = 2;
-const COMPOSER_Z_INDEX = 3;
-const GUIDE_Z_INDEX = 4;
-const CARET_BLINK_MS = 530;
-const CARET_RETRY_MS = 16;
-const CARET_WATCHDOG_MS = 250;
-const COLUMN_EDGE_PX = 5;
-const MIN_COLUMN_WIDTH_MP = mp(120 * MP_PER_TWIP);
-const MIN_ROW_HEIGHT_MP = mp(120 * MP_PER_TWIP);
-const MIN_TABLE_WIDTH_MP = mp(240 * MP_PER_TWIP);
-
-export interface ColumnEdge {
-  readonly table: number;
-  readonly column: number;
-  readonly x: Mp;
-  readonly width: Mp;
-  readonly widths: readonly number[];
-}
-
-export interface TableWidthEdge {
-  readonly table: number;
-  readonly side: 'left' | 'right';
-  readonly x: Mp;
-  readonly width: Mp;
-  readonly columns: readonly number[];
-}
-
-type TableEdge =
-  | ({ readonly kind: 'column' } & ColumnEdge)
-  | ({ readonly kind: 'row' } & RowEdge)
-  | ({ readonly kind: 'table' } & TableWidthEdge);
-
-export interface RowEdge {
-  readonly table: number;
-  readonly row: number;
-  readonly y: Mp;
-  readonly height: Mp;
-}
-
-export const tableWidthEdgeInPage = (
-  page: PageFragment,
-  point: { readonly x: Mp; readonly y: Mp },
-  tolerance: Mp,
-): TableWidthEdge | undefined => {
-  let best: TableWidthEdge | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const table of page.tables) {
-    const box = table.box;
-    if (point.y < box.y || point.y > box.y + box.height) continue;
-    const left = box.x;
-    const right = mp(box.x + box.width);
-    const candidates: readonly { readonly side: 'left' | 'right'; readonly x: Mp }[] = [
-      { side: 'left', x: left },
-      { side: 'right', x: right },
-    ];
-    for (const candidate of candidates) {
-      const distance = Math.abs((point.x as number) - (candidate.x as number));
-      if (distance > (tolerance as number) || distance >= bestDistance) continue;
-      bestDistance = distance;
-      best = {
-        table: table.table,
-        side: candidate.side,
-        x: candidate.x,
-        width: box.width,
-        columns: table.columns.map((value) => mpToTwip(value)),
-      };
-    }
-  }
-  return best;
-};
-
-export const rowEdgeInPage = (
-  page: PageFragment,
-  point: { readonly x: Mp; readonly y: Mp },
-  tolerance: Mp,
-): RowEdge | undefined => {
-  let best: RowEdge | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const table of page.tables) {
-    for (const row of table.rows) {
-      for (const cell of row.cells) {
-        if (point.x < cell.box.x || point.x > cell.box.x + cell.box.width) continue;
-        const bottom = mp(cell.box.y + cell.box.height);
-        const distance = Math.abs((point.y as number) - (bottom as number));
-        if (distance > (tolerance as number) || distance >= bestDistance) continue;
-        bestDistance = distance;
-        best = { table: row.table, row: row.row, y: bottom, height: cell.box.height };
-      }
-    }
-  }
-  return best;
-};
-
-export const columnEdgeInPage = (
-  page: PageFragment,
-  point: { readonly x: Mp; readonly y: Mp },
-  tolerance: Mp,
-): ColumnEdge | undefined => {
-  let best: ColumnEdge | undefined;
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const table of page.tables) {
-    for (const row of table.rows) {
-      for (const cell of row.cells) {
-        if (point.y < cell.box.y || point.y > cell.box.y + cell.box.height) continue;
-        const right = mp(cell.box.x + cell.box.width);
-        const distance = Math.abs((point.x as number) - (right as number));
-        if (distance > (tolerance as number) || distance >= bestDistance) continue;
-        bestDistance = distance;
-        const widths: number[] = [];
-        for (const sibling of row.cells) {
-          const span = Math.max(1, sibling.columnSpan);
-          const share = Math.round(mpToTwip(sibling.box.width) / span);
-          for (let index = 0; index < span; index += 1) widths[sibling.column + index] = share;
-        }
-        best = {
-          table: row.table,
-          column: cell.column + cell.columnSpan - 1,
-          x: right,
-          width: cell.box.width,
-          widths,
-        };
-      }
-    }
-  }
-  return best;
-};
-
-const clipboardDataOf = (event: Event): ClipboardDataLike | undefined =>
-  (event as unknown as ClipboardEventLike).clipboardData;
-
-const dataTransferOf = (event: Event): ClipboardDataLike | undefined =>
-  (event as unknown as DataTransferEventLike).dataTransfer;
-
-const buttonOf = (event: Event): number => {
-  const value = (event as unknown as { readonly button?: number }).button;
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-};
-
-const clientPointOf = (
-  event: Event,
-): { readonly x: number; readonly y: number } | undefined => {
-  const like = event as unknown as DataTransferEventLike;
-  if (typeof like.clientX !== 'number' || typeof like.clientY !== 'number') return undefined;
-  if (!Number.isFinite(like.clientX) || !Number.isFinite(like.clientY)) return undefined;
-  return { x: like.clientX, y: like.clientY };
-};
-
-interface KeyRule {
-  readonly key: string;
-  readonly ctrl?: boolean;
-  readonly shift?: boolean;
-  readonly alt?: boolean;
-  readonly meta?: boolean;
-  readonly command: string;
-  readonly movement?: boolean;
+interface Hit {
+  readonly pos: DocPos;
+  readonly affinity: TextAffinity;
+  readonly page: number;
 }
 
 const PREFIX = 'docier.command.';
+const DRAG_THRESHOLD_PX = 4;
+const CLICK_WINDOW_MS = 500;
+const CLICK_RADIUS_PX = 5;
+const LONG_PRESS_MS = 450;
+const EDGE_TOLERANCE_PX = 4;
+const MARGIN_SLACK_PX = 12;
+const REVEAL_MARGIN_PX = 24;
+const FIELD_FILL = ' ';
 
-const KEY_RULES: readonly KeyRule[] = [
-  { key: 'ArrowLeft', command: `${PREFIX}selection.moveLeft`, movement: true },
-  { key: 'ArrowRight', command: `${PREFIX}selection.moveRight`, movement: true },
-  { key: 'ArrowLeft', ctrl: true, command: `${PREFIX}selection.moveWordLeft`, movement: true },
-  { key: 'ArrowRight', ctrl: true, command: `${PREFIX}selection.moveWordRight`, movement: true },
-  { key: 'ArrowUp', command: `${PREFIX}selection.moveUp`, movement: true },
-  { key: 'ArrowDown', command: `${PREFIX}selection.moveDown`, movement: true },
-  { key: 'ArrowUp', ctrl: true, command: `${PREFIX}selection.moveParagraphStart`, movement: true },
-  { key: 'ArrowDown', ctrl: true, command: `${PREFIX}selection.moveParagraphEnd`, movement: true },
-  { key: 'Home', command: `${PREFIX}selection.moveLineStart`, movement: true },
-  { key: 'End', command: `${PREFIX}selection.moveLineEnd`, movement: true },
-  { key: 'Home', ctrl: true, command: `${PREFIX}selection.moveStoryStart`, movement: true },
-  { key: 'End', ctrl: true, command: `${PREFIX}selection.moveStoryEnd`, movement: true },
-  { key: 'Backspace', command: `${PREFIX}edit.deleteBackward` },
-  { key: 'Backspace', ctrl: true, command: `${PREFIX}edit.deleteWordBackward` },
-  { key: 'Delete', command: `${PREFIX}edit.deleteForward` },
-  { key: 'Delete', ctrl: true, command: `${PREFIX}edit.deleteWordForward` },
-  { key: 'Enter', command: `${PREFIX}edit.splitParagraph` },
-  { key: 'Enter', shift: true, command: `${PREFIX}edit.insertLineBreak` },
-  { key: 'Enter', ctrl: true, command: `${PREFIX}edit.insertPageBreak` },
-  { key: 'Enter', ctrl: true, shift: true, command: `${PREFIX}edit.insertColumnBreak` },
-  { key: 'a', ctrl: true, command: `${PREFIX}edit.selectAll` },
-  { key: 'b', ctrl: true, command: `${PREFIX}format.bold` },
-  { key: 'i', ctrl: true, command: `${PREFIX}format.italic` },
-  { key: 'u', ctrl: true, command: `${PREFIX}format.underline` },
-  { key: 'v', ctrl: true, shift: true, command: `${PREFIX}clipboard.pastePlain` },
-  { key: 'z', ctrl: true, command: `${PREFIX}history.undo` },
-  { key: 'z', ctrl: true, shift: true, command: `${PREFIX}history.redo` },
-  { key: 'y', ctrl: true, command: `${PREFIX}history.redo` },
-  { key: ' ', ctrl: true, command: `${PREFIX}format.clearCharacterFormatting` },
-  { key: 'q', ctrl: true, command: `${PREFIX}format.clearParagraphFormatting` },
-  { key: 'l', ctrl: true, command: `${PREFIX}format.alignLeft` },
-  { key: 'e', ctrl: true, command: `${PREFIX}format.alignCenter` },
-  { key: 'r', ctrl: true, command: `${PREFIX}format.alignRight` },
-  { key: 'j', ctrl: true, command: `${PREFIX}format.alignJustify` },
-];
+const dataOf = (event: Event, key: 'clipboardData' | 'dataTransfer'): ClipboardDataLike | undefined =>
+  ((event as unknown as Record<string, ClipboardDataLike | null | undefined>)[key] ?? undefined) as
+    | ClipboardDataLike
+    | undefined;
 
-const CLEARING_PREFIXES: readonly string[] = [`${PREFIX}edit.`, `${PREFIX}selection.`];
-
-const INPUT_COMMANDS: Readonly<Record<string, string>> = {
-  insertText: `${PREFIX}edit.insertText`,
-  insertLineBreak: `${PREFIX}edit.insertLineBreak`,
-  insertParagraph: `${PREFIX}edit.splitParagraph`,
-  deleteContentBackward: `${PREFIX}edit.deleteBackward`,
-  deleteContentForward: `${PREFIX}edit.deleteForward`,
-  deleteWordBackward: `${PREFIX}edit.deleteWordBackward`,
-  deleteWordForward: `${PREFIX}edit.deleteWordForward`,
-};
-
-const isMacPlatform = (): boolean =>
-  (globalThis.navigator?.platform ?? '').toLowerCase().includes('mac');
-
-const matchesRule = (rule: KeyRule, event: KeyboardEvent, mac: boolean): boolean => {
-  const primary = mac ? event.metaKey : event.ctrlKey;
-  const shift = rule.movement === true ? true : (rule.shift ?? false) === event.shiftKey;
-  return (
-    rule.key === event.key &&
-    (rule.ctrl ?? false) === primary &&
-    shift &&
-    (rule.alt ?? false) === event.altKey &&
-    (rule.meta ?? false) === (!mac && event.metaKey)
-  );
-};
-
-const applyStyle = (node: HTMLElement, values: Readonly<Record<string, string>>): void => {
-  for (const [name, value] of Object.entries(values)) node.style.setProperty(name, value);
-};
-
-const pageBox = (
-  sheet: HTMLElement,
-): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } => {
-  const rect = sheet.getBoundingClientRect();
-  return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+const scrollable = (owner: Document, from: HTMLElement): HTMLElement | undefined => {
+  let node: HTMLElement | null = from;
+  while (node !== null) {
+    const overflow = owner.defaultView?.getComputedStyle(node).overflowY ?? '';
+    if (overflow === 'auto' || overflow === 'scroll') return node;
+    node = node.parentElement;
+  }
+  return undefined;
 };
 
 export const attachInput = (host: InputHost): InputHandle => {
   const owner = host.root.ownerDocument;
+  const view = owner.defaultView;
+  const removers: (() => void)[] = [];
   let disposed = false;
+  let gestures = 0;
+
+  const listen = <E extends Event>(
+    target: EventTarget,
+    type: string,
+    handler: (event: E) => void,
+    options?: AddEventListenerOptions,
+  ): void => {
+    const listener = handler as unknown as EventListener;
+    target.addEventListener(type, listener, options);
+    removers.push(() => target.removeEventListener(type, listener, options));
+  };
+
+  const geometry: Geometry = createGeometry({
+    rendered: host.rendered,
+    get zoom() {
+      return host.zoom;
+    },
+    pages: () => host.session?.layout.pages ?? [],
+  });
+
   const overlay = owner.createElement('div');
   overlay.className = 'docier-overlay';
-  applyStyle(overlay, {
+  styleOf(overlay, {
+    position: 'absolute',
+    inset: '0',
+    'pointer-events': 'none',
+    overflow: 'hidden',
+    'z-index': '2',
+  });
+  const selectionLayer = owner.createElement('div');
+  selectionLayer.className = 'docier-selection';
+  const caret = createCaretLayer(owner);
+  const dropCaret = owner.createElement('div');
+  dropCaret.className = 'docier-drop-caret';
+  styleOf(dropCaret, {
+    position: 'absolute',
+    display: 'none',
+    width: '2px',
+    'background-color': 'var(--docier-accent, #1a73e8)',
+  });
+  const composing = owner.createElement('div');
+  composing.className = 'docier-composing';
+  const objectFrame = owner.createElement('div');
+  objectFrame.className = 'docier-object-frame';
+  styleOf(objectFrame, {
+    position: 'absolute',
+    display: 'none',
+    outline: '2px solid var(--docier-accent, #1a73e8)',
+  });
+  const handles = new Map<ObjectHandle, HTMLElement>();
+  for (const name of OBJECT_HANDLES) {
+    const node = owner.createElement('div');
+    node.className = `docier-object-handle docier-object-handle-${name}`;
+    styleOf(node, {
+      position: 'absolute',
+      display: 'none',
+      width: px(HANDLE_SIZE_PX),
+      height: px(HANDLE_SIZE_PX),
+      'background-color': 'var(--docier-accent, #1a73e8)',
+      border: '1px solid #ffffff',
+      'box-sizing': 'border-box',
+    });
+    handles.set(name, node);
+  }
+  overlay.append(selectionLayer, composing, caret.element, dropCaret, objectFrame, ...handles.values());
+  host.rendered.appendChild(overlay);
+
+  const field = owner.createElement('textarea');
+  field.className = 'docier-input';
+  for (const [name, value] of [
+    ['autocorrect', 'off'],
+    ['autocapitalize', 'off'],
+    ['autocomplete', 'off'],
+    ['spellcheck', 'false'],
+    ['wrap', 'off'],
+    ['rows', '1'],
+    ['aria-label', 'Document text'],
+  ] as const) {
+    field.setAttribute(name, value);
+  }
+  styleOf(field, {
     position: 'absolute',
     left: '0',
     top: '0',
-    right: '0',
-    bottom: '0',
-    'pointer-events': 'none',
-    overflow: 'hidden',
-    'z-index': String(OVERLAY_Z_INDEX),
-  });
-  const selectionLayer = owner.createElement('div');
-  const caret = owner.createElement('div');
-  caret.className = 'docier-caret';
-  applyStyle(caret, {
-    position: 'absolute',
-    width: '1px',
-    'background-color': 'var(--docier-caret, var(--docier-text, #242424))',
-    'box-shadow': '0 0 0 0.5px var(--docier-caret-halo, rgba(255, 255, 255, 0.35))',
-    display: 'none',
-  });
-  const blink =
-    typeof caret.animate === 'function'
-      ? caret.animate(
-          [
-            { opacity: 1, offset: 0 },
-            { opacity: 1, offset: 0.5 },
-            { opacity: 0, offset: 0.5 },
-            { opacity: 0, offset: 1 },
-          ],
-          { duration: CARET_BLINK_MS * 2, iterations: Number.POSITIVE_INFINITY },
-        )
-      : undefined;
-  const objectLayer = owner.createElement('div');
-  objectLayer.className = 'docier-object-layer';
-  applyStyle(objectLayer, { position: 'absolute', left: '0', top: '0' });
-  const objectFrame = owner.createElement('div');
-  objectFrame.className = 'docier-object-frame';
-  applyStyle(objectFrame, {
-    position: 'absolute',
-    display: 'none',
-    outline: '1px solid var(--docier-accent, #1f6feb)',
-  });
-  const handleNodes = new Map<ObjectHandle, HTMLElement>();
-  for (const handle of OBJECT_HANDLES) {
-    const node = owner.createElement('div');
-    node.className = `docier-object-handle docier-object-handle-${handle}`;
-    applyStyle(node, {
-      position: 'absolute',
-      display: 'none',
-      width: `${String(HANDLE_SIZE_PX)}px`,
-      height: `${String(HANDLE_SIZE_PX)}px`,
-      'background-color': 'var(--docier-surface, #ffffff)',
-      border: '1px solid var(--docier-accent, #1f6feb)',
-      'border-radius': '1px',
-      'box-shadow': '0 0 0 1px rgba(255, 255, 255, 0.9)',
-      'box-sizing': 'border-box',
-    });
-    handleNodes.set(handle, node);
-    objectLayer.appendChild(node);
-  }
-  objectLayer.appendChild(objectFrame);
-  overlay.appendChild(selectionLayer);
-  overlay.appendChild(caret);
-  overlay.appendChild(objectLayer);
-  host.rendered.appendChild(overlay);
-
-  const composer = owner.createElement('div');
-  composer.className = 'docier-input';
-  composer.setAttribute('contenteditable', 'true');
-  composer.setAttribute('autocorrect', 'off');
-  composer.setAttribute('autocapitalize', 'off');
-  composer.setAttribute('spellcheck', 'false');
-  composer.setAttribute('aria-hidden', 'true');
-  applyStyle(composer, {
-    position: 'absolute',
-    opacity: '0',
     width: '1px',
     height: '1em',
-    overflow: 'hidden',
-    'z-index': String(COMPOSER_Z_INDEX),
-    'caret-color': 'transparent',
+    padding: '0',
+    margin: '0',
+    border: '0',
     outline: 'none',
+    resize: 'none',
+    overflow: 'hidden',
+    opacity: '0',
+    color: 'transparent',
+    background: 'transparent',
+    'caret-color': 'transparent',
     'white-space': 'pre',
+    'z-index': '3',
+    'pointer-events': 'none',
   });
-  host.rendered.appendChild(composer);
+  host.rendered.appendChild(field);
 
-  const index = (): PositionIndex | undefined => host.session?.index;
+  const fillField = (): void => {
+    if (composition !== undefined) return;
+    field.value = FIELD_FILL;
+    const from = isCollapsed(host.selection) ? FIELD_FILL.length : 0;
+    field.setSelectionRange(from, FIELD_FILL.length);
+  };
 
-  const insideTable = (): boolean =>
-    host.session?.resolve(host.selection.focus)?.slot.cell !== undefined;
+  const run = (command: string, args?: unknown, options?: ExecuteOptions): void => {
+    const id = command.startsWith(PREFIX) ? command : `${PREFIX}${command}`;
+    void host.commands.execute(id, args, { source: 'ui', ...options });
+  };
 
-  const insideList = (): boolean => {
+  const inGesture = (key: string): ExecuteOptions => ({
+    transaction: { coalesceKey: `gesture:${key}:${String(gestures)}` },
+  });
+
+  const focused = (): boolean => owner.activeElement === field;
+
+  const focus = (): void => {
+    if (!focused()) field.focus({ preventScroll: true });
+    fillField();
+  };
+
+  let knownScroller: HTMLElement | undefined;
+  const scroller = (): HTMLElement | undefined => {
+    if (knownScroller === undefined || !knownScroller.contains(host.rendered)) {
+      knownScroller = scrollable(owner, host.root);
+    }
+    return knownScroller;
+  };
+
+  const bodyStory = (): StoryId => host.session?.index.stories[0]?.id ?? 'body';
+  const activeStory = (): StoryId =>
+    host.session?.index.storyAt(host.selection.anchor)?.id ?? bodyStory();
+
+  const selectedObject = (): string | undefined =>
+    host.session === undefined ? undefined : objectSelectionOf(host.session);
+
+  let composition: { readonly start: DocPos; end: DocPos; readonly key: string } | undefined;
+
+  const paintCaret = (): void => {
     const session = host.session;
-    if (session === undefined) return false;
-    const slot = session.resolve(host.selection.focus)?.slot;
-    return slot !== undefined && listKindAt(session.model, slot.element) !== undefined;
+    const placed =
+      session === undefined
+        ? undefined
+        : placedCaret(session, geometry, host.selection.focus, host.selection.affinity, host.selection.page);
+    if (placed === undefined) {
+      caret.hide();
+      return;
+    }
+    const visible = isCollapsed(host.selection) && selectedObject() === undefined;
+    if (visible) caret.show(placed.box, placed.italic);
+    else caret.hide();
+    styleOf(field, {
+      left: px(placed.box.left),
+      top: px(placed.box.top),
+      height: px(Math.max(8, placed.box.height)),
+    });
   };
 
-  const sheets = (): readonly HTMLElement[] =>
-    Array.from(host.rendered.querySelectorAll<HTMLElement>(`[${ATTR.page}]`)).sort(
-      (first, second) =>
-        Number(first.getAttribute(ATTR.page) ?? '0') -
-        Number(second.getAttribute(ATTR.page) ?? '0'),
+  let paintedRange = '';
+  const paintSelection = (): void => {
+    const session = host.session;
+    const range = geometry.visible(scroller());
+    const from = Math.max(0, range.from - 1);
+    const to = range.to + 1;
+    paintedRange = `${String(from)}:${String(to)}`;
+    const boxes =
+      session === undefined || isCollapsed(host.selection) || selectedObject() !== undefined
+        ? []
+        : selectionBoxes(session, host.selection, geometry, { from, to });
+    selectionLayer.replaceChildren(
+      ...boxes.map((box) => {
+        const node = owner.createElement('div');
+        node.style.cssText = `position:absolute;left:${px(box.left)};top:${px(box.top)};width:${px(box.width)};height:${px(box.height)};background-color:var(--docier-selection,rgba(26,115,232,.26))`;
+        return node;
+      }),
     );
-
-  const sheetFor = (page: number): HTMLElement | undefined =>
-    sheets().find((sheet) => Number(sheet.getAttribute(ATTR.page) ?? '-1') === page);
-
-  const pageFragmentOf = (page: number): PageFragment | undefined =>
-    host.session?.layout.pages.find((candidate) => candidate.index === page);
-
-  const originOf = (sheet: HTMLElement): SheetOffset => {
-    const base = host.rendered.getBoundingClientRect();
-    const box = pageBox(sheet);
-    return { left: box.left - base.left, top: box.top - base.top };
   };
 
-  const clearChildren = (node: HTMLElement): void => {
-    while (node.firstChild !== null) node.removeChild(node.firstChild);
-  };
-
-  const xAt = (
-    positions: PositionIndex,
-    line: LineEntry,
-    pos: DocPos,
-    affinity: TextAffinity,
-  ): Mp => {
-    const stops = stopsOfLine(positions, line);
-    const first: CaretStopEntry | undefined = stops[0];
-    const last: CaretStopEntry | undefined = stops[stops.length - 1];
-    if (first === undefined || last === undefined) return line.box.x;
-    if ((pos as number) <= (first.pos as number)) return first.x;
-    if ((pos as number) >= (last.pos as number)) return last.x;
-    if (affinity === 'downstream') {
-      for (const stop of stops) {
-        if ((stop.pos as number) >= (pos as number)) return stop.x;
-      }
-      return last.x;
+  const paintComposition = (): void => {
+    const session = host.session;
+    if (composition === undefined || session === undefined || composition.end <= composition.start) {
+      composing.replaceChildren();
+      return;
     }
-    let found = first;
-    for (const stop of stops) {
-      if ((stop.pos as number) <= (pos as number)) found = stop;
+    const first = placedCaret(session, geometry, composition.start, 'downstream', host.selection.page);
+    const last = placedCaret(session, geometry, composition.end, 'upstream', host.selection.page);
+    if (first === undefined || last === undefined || first.box.top !== last.box.top) {
+      composing.replaceChildren();
+      return;
     }
-    return found.x;
+    const line = owner.createElement('div');
+    styleOf(line, {
+      position: 'absolute',
+      left: px(first.box.left),
+      top: px(first.box.top + first.box.height - 1),
+      width: px(Math.max(1, last.box.left - first.box.left)),
+      height: '1px',
+      'background-color': 'var(--docier-caret, #111111)',
+    });
+    composing.replaceChildren(line);
   };
 
-  const caretOf = (): CaretGeometry | undefined => {
-    const positions = index();
-    if (positions === undefined) return undefined;
-    return caretGeometryOf(
-      positions,
+  const objectBox = (): HandleBox | undefined => {
+    const id = selectedObject();
+    const session = host.session;
+    const found = id === undefined || session === undefined ? undefined : findObjectBox(session.layout, id);
+    const page = found === undefined ? undefined : geometry.page(found.page);
+    if (found === undefined || page === undefined) return undefined;
+    return {
+      ...geometry.place(page, found.box.x, found.box.y),
+      width: geometry.px(found.box.width),
+      height: geometry.px(found.box.height),
+    };
+  };
+
+  const paintObject = (): void => {
+    const box = objectBox();
+    if (box === undefined) {
+      objectFrame.style.display = 'none';
+      for (const node of handles.values()) node.style.display = 'none';
+      return;
+    }
+    styleOf(objectFrame, {
+      display: 'block',
+      left: px(box.left),
+      top: px(box.top),
+      width: px(box.width),
+      height: px(box.height),
+    });
+    for (const point of handlePointsOf(box)) {
+      const node = handles.get(point.handle);
+      if (node === undefined) continue;
+      styleOf(node, {
+        display: host.editable ? 'block' : 'none',
+        left: px(point.x - HANDLE_SIZE_PX / 2),
+        top: px(point.y - HANDLE_SIZE_PX / 2),
+      });
+    }
+  };
+
+  const markStory = (): void => {
+    const kind = host.session?.index.storyAt(host.selection.anchor)?.kind ?? 'body';
+    host.root.setAttribute('data-docier-region', kind);
+  };
+
+  const refresh = (): void => {
+    if (disposed) return;
+    geometry.invalidate();
+    markStory();
+    paintCaret();
+    paintSelection();
+    paintComposition();
+    paintObject();
+    caret.restart();
+    if (focused()) fillField();
+  };
+
+  const scrollToFocus = (): void => {
+    const pane = scroller();
+    const session = host.session;
+    if (pane === undefined || session === undefined) return;
+    const placed = placedCaret(
+      session,
+      geometry,
       host.selection.focus,
       host.selection.affinity,
       host.selection.page,
     );
-  };
-
-  const scrollerOf = (): HTMLElement | undefined => {
-    let node: HTMLElement | null = host.rendered.parentElement;
-    while (node !== null) {
-      const overflow = host.root.ownerDocument.defaultView?.getComputedStyle(node).overflowY ?? '';
-      if (overflow === 'auto' || overflow === 'scroll') return node;
-      node = node.parentElement;
-    }
-    return undefined;
-  };
-
-  const scrollCaretIntoView = (hasGeometry: boolean): void => {
-    const scroller = scrollerOf();
-    if (scroller === undefined || !hasGeometry) return;
-    const caretBox = caret.getBoundingClientRect();
-    if (caretBox.height === 0) return;
-    const view = scroller.getBoundingClientRect();
-    const margin = Math.max(8, caretBox.height);
-    const above = view.top + margin - caretBox.top;
-    const below = caretBox.bottom + margin - view.bottom;
-    if (above <= 0 && below <= 0) return;
-    scroller.scrollTop += above > 0 ? -above : below;
-  };
-
-  let caretRetry: number | undefined;
-  const retryCaret = (): void => {
-    if (caretRetry !== undefined) return;
-    const win = owner.defaultView;
-    if (win === null) return;
-    caretRetry = win.setTimeout(() => {
-      caretRetry = undefined;
-      paintCaret();
-    }, CARET_RETRY_MS);
-  };
-
-  const paintCaret = (): boolean => {
-    const geometry = caretOf();
-    if (geometry === undefined) {
-      caret.style.display = 'none';
-      retryCaret();
-      return false;
-    }
-    const page = pageFragmentOf(geometry.page);
-    const sheet = sheetFor(geometry.page);
-    if (page === undefined || sheet === undefined) {
-      caret.style.display = 'none';
-      retryCaret();
-      return false;
-    }
-    const zoom = host.zoom;
-    const offset = originOf(sheet);
-    const point = pageToViewport(page, offset, geometry.x, geometry.y, zoom);
-    const height = toCssPx(geometry.height, zoom);
-    caret.style.display = selectedObject() === undefined ? 'block' : 'none';
-    if (caret.style.display === 'block' && blink !== undefined) {
-      const at = Number(blink.currentTime ?? 0);
-      if (!Number.isFinite(at) || at >= CARET_BLINK_MS) blink.currentTime = 0;
-      if (blink.playState === 'finished' || blink.playState === 'idle') blink.play();
-    }
-    applyStyle(caret, {
-      left: `${String(point.left)}px`,
-      top: `${String(point.top)}px`,
-      height: `${String(height)}px`,
-    });
-    composer.style.display = 'block';
-    applyStyle(composer, {
-      left: `${String(point.left)}px`,
-      top: `${String(point.top)}px`,
-      height: `${String(height)}px`,
-    });
-    return true;
-  };
-
-  const selectedObject = (): string | undefined => {
-    const session = host.session;
-    return session === undefined ? undefined : objectSelectionOf(session);
-  };
-
-  const paintSelection = (): void => {
-    clearChildren(selectionLayer);
-    const positions = index();
-    const current = host.selection;
-    if (positions === undefined || isCollapsed(current)) return;
-    if (selectedObject() !== undefined) return;
-    const start = startOf(current);
-    const end = endOf(current);
-    const zoom = host.zoom;
-    for (const line of positions.lines) {
-      if ((line.end as number) <= (start as number)) continue;
-      if ((line.start as number) >= (end as number)) continue;
-      const page = pageFragmentOf(line.page);
-      const sheet = sheetFor(line.page);
-      if (page === undefined || sheet === undefined) continue;
-      const offset = originOf(sheet);
-      const from = xAt(positions, line, start, 'downstream');
-      const to = xAt(positions, line, end, 'upstream');
-      const corner = pageToViewport(page, offset, from, line.box.y, zoom);
-      const box = owner.createElement('div');
-      applyStyle(box, {
-        position: 'absolute',
-        left: `${String(corner.left)}px`,
-        top: `${String(corner.top)}px`,
-        width: `${String(Math.max(0, toCssPx(mp(to - from), zoom)))}px`,
-        height: `${String(toCssPx(line.box.height, zoom))}px`,
-        'background-color': 'var(--docier-selection, rgba(31, 111, 235, 0.34))',
-      });
-      selectionLayer.appendChild(box);
-    }
-  };
-
-  const hitTest = (
-    clientX: number,
-    clientY: number,
-  ): { readonly pos: DocPos; readonly affinity: TextAffinity; readonly page: number } | undefined => {
-    const positions = index();
-    if (positions === undefined) return undefined;
-    for (const sheet of sheets()) {
-      const box = pageBox(sheet);
-      if (clientX < box.left || clientX > box.left + box.width) continue;
-      if (clientY < box.top || clientY > box.top + box.height) continue;
-      const pageIndex = Number(sheet.getAttribute(ATTR.page) ?? '-1');
-      const page = pageFragmentOf(pageIndex);
-      if (page === undefined) return undefined;
-      const point = clientToPage(
-        page,
-        { left: box.left, top: box.top },
-        clientX,
-        clientY,
-        host.zoom,
-      );
-      const hit = hitTestPage(positions, pageIndex, point);
-      return hit === undefined ? undefined : { pos: hit.pos, affinity: hit.affinity, page: hit.page };
-    }
-    return undefined;
-  };
-
-  const objectFrameBox = (): HandleBox | undefined => {
-    const id = selectedObject();
-    const session = host.session;
-    if (id === undefined || session === undefined) return undefined;
-    const found = findObjectBox(session.layout, id);
-    if (found === undefined) return undefined;
-    const page = pageFragmentOf(found.page);
-    const sheet = sheetFor(found.page);
-    if (page === undefined || sheet === undefined) return undefined;
-    const corner = pageToViewport(
-      page,
-      originOf(sheet),
-      found.box.x,
-      found.box.y,
-      host.zoom,
-    );
-    return {
-      left: corner.left,
-      top: corner.top,
-      width: toCssPx(found.box.width, host.zoom),
-      height: toCssPx(found.box.height, host.zoom),
-    };
-  };
-
-  const paintObjectHandles = (): void => {
-    const box = objectFrameBox();
-    if (box === undefined) {
-      objectFrame.style.display = 'none';
-      for (const node of handleNodes.values()) node.style.display = 'none';
-      return;
-    }
-    applyStyle(objectFrame, {
-      display: 'block',
-      left: `${String(box.left)}px`,
-      top: `${String(box.top)}px`,
-      width: `${String(box.width)}px`,
-      height: `${String(box.height)}px`,
-    });
-    for (const point of handlePointsOf(box)) {
-      const node = handleNodes.get(point.handle);
-      if (node === undefined) continue;
-      applyStyle(node, {
-        display: 'block',
-        left: `${String(point.x - HANDLE_SIZE_PX / 2)}px`,
-        top: `${String(point.y - HANDLE_SIZE_PX / 2)}px`,
-      });
-    }
-  };
-
-  const surfacePointOf = (
-    clientX: number,
-    clientY: number,
-  ): { readonly x: number; readonly y: number } => {
+    const area = pane.getBoundingClientRect();
+    if (placed === undefined || area.height <= 0) return;
     const base = host.rendered.getBoundingClientRect();
-    return { x: clientX - base.left, y: clientY - base.top };
+    const top = base.top + placed.box.top;
+    const bottom = top + placed.box.height;
+    const left = base.left + placed.box.left;
+    const margin = Math.min(REVEAL_MARGIN_PX, area.height / 4);
+    if (top < area.top + margin) pane.scrollTop -= area.top + margin - top;
+    else if (bottom > area.bottom - margin) pane.scrollTop += bottom - (area.bottom - margin);
+    if (pane.scrollWidth <= pane.clientWidth) return;
+    if (left < area.left + margin) pane.scrollLeft -= area.left + margin - left;
+    else if (left > area.right - margin) pane.scrollLeft += left - (area.right - margin);
   };
 
-  const objectHandleAt = (clientX: number, clientY: number): ObjectHandle | undefined => {
-    const box = objectFrameBox();
-    if (box === undefined) return undefined;
-    const point = surfacePointOf(clientX, clientY);
-    return handleAtPoint(box, point.x, point.y);
-  };
-
-  const objectAtPoint = (clientX: number, clientY: number): ObjectBox | undefined => {
-    if (index() === undefined) return undefined;
-    const zoom = host.zoom === 0 ? 1 : host.zoom;
-    for (const sheet of sheets()) {
-      const box = pageBox(sheet);
-      if (clientX < box.left || clientX > box.left + box.width) continue;
-      if (clientY < box.top || clientY > box.top + box.height) continue;
-      const pageIndex = Number(sheet.getAttribute(ATTR.page) ?? '-1');
-      const page = pageFragmentOf(pageIndex);
-      if (page === undefined) return undefined;
-      const point = clientToPage(page, { left: box.left, top: box.top }, clientX, clientY, zoom);
-      return objectBoxAt(page, point);
-    }
-    return undefined;
-  };
-
-  const objectElementOf = (objectId: string): HTMLElement | undefined => {
-    for (const node of host.rendered.querySelectorAll<HTMLElement>(`[${ATTR.objectId}]`)) {
-      if (node.getAttribute(ATTR.objectId) === objectId) return node;
-    }
-    return undefined;
-  };
-
-  const dropObjectSelection = (): void => {
+  const dropObject = (): void => {
     const session = host.session;
     if (session === undefined || objectSelectionOf(session) === undefined) return;
     clearObjectSelection(session);
-    paintObjectHandles();
-    paintSelection();
+    refresh();
   };
 
-  const startResize = (handle: ObjectHandle, event: PointerEvent): void => {
+  const hitIn = (located: LocatedPoint | undefined, story: StoryId = activeStory()): Hit | undefined => {
     const session = host.session;
+    if (session === undefined || located === undefined) return undefined;
+    const own = hitAt(session.index, located.page.fragment, located.point, story);
+    if (own !== undefined) return own;
+    const pages = geometry.pages();
+    const at = pages.indexOf(located.page);
+    for (let away = 1; away < pages.length; away += 1) {
+      for (const page of [pages[at - away], pages[at + away]]) {
+        if (page === undefined) continue;
+        const found = hitAt(session.index, page.fragment, located.point, story);
+        if (found !== undefined) return found;
+      }
+    }
+    return undefined;
+  };
+
+  const hitClient = (x: number, y: number): Hit | undefined => hitIn(geometry.locate(x, y));
+
+  const objectAt = (located: LocatedPoint | undefined): ObjectBox | undefined =>
+    located === undefined || !located.inside
+      ? undefined
+      : objectBoxAt(located.page.fragment, located.point);
+
+  const objectHandleAt = (x: number, y: number): ObjectHandle | undefined => {
+    const box = host.editable ? objectBox() : undefined;
+    if (box === undefined) return undefined;
+    const at = geometry.surface(x, y);
+    return handleAtPoint(box, at.left, at.top);
+  };
+
+  const edgeAt = (located: LocatedPoint | undefined): TableEdge | undefined => {
+    if (located === undefined || !located.inside || !host.editable) return undefined;
+    return tableEdgeAt(
+      tablesOf(located.page.fragment, activeStory(), bodyStory()),
+      located.point,
+      fromCssPx(EDGE_TOLERANCE_PX, host.zoom === 0 ? 1 : host.zoom),
+    );
+  };
+
+  const regionAt = (located: LocatedPoint | undefined): 'header' | 'footer' | 'body' | undefined => {
+    if (located === undefined || !located.inside) return undefined;
+    const { fragment } = located.page;
+    const { y } = located.point;
+    if (y < fragment.contentBox.y) return 'header';
+    if (y > fragment.contentBox.y + fragment.contentBox.height) return 'footer';
+    return 'body';
+  };
+
+  const inLineMargin = (located: LocatedPoint | undefined): boolean => {
+    const session = host.session;
+    if (session === undefined || located === undefined || !located.inside) return false;
+    if (activeStory() !== bodyStory() || regionAt(located) !== 'body') return false;
+    const { fragment } = located.page;
+    const slack = fromCssPx(MARGIN_SLACK_PX, host.zoom === 0 ? 1 : host.zoom);
+    const line = lineAtPoint(session.index, fragment, located.point, bodyStory());
+    const left = Math.min(fragment.contentBox.x, line?.box.x ?? fragment.contentBox.x);
+    return located.point.x < left - slack;
+  };
+
+  const rangeAround = (unit: Unit, hit: Hit, point?: PagePoint): DocRange => {
+    const session = host.session;
+    const caretRange = { start: hit.pos, end: hit.pos };
+    if (session === undefined) return caretRange;
+    const index = session.index;
+    if (unit === 'line') {
+      const page = geometry.page(hit.page);
+      const line =
+        page === undefined || point === undefined
+          ? index.lineAt(hit.pos, hit.affinity, hit.page)
+          : lineAtPoint(index, page.fragment, point, activeStory());
+      if (line === undefined) return caretRange;
+      const span = index.paragraphAt(line.start);
+      return {
+        start: line.start,
+        end: span !== undefined && line.end >= span.textEnd ? nextStart(span.index, line.end) : line.end,
+      };
+    }
+    const span = index.paragraphAt(hit.pos);
+    if (span === undefined) return caretRange;
+    if (unit === 'paragraph') return { start: span.start, end: span.textEnd };
+    if (unit === 'character') return caretRange;
+    const found = wordAt(spanText(span), hit.pos - span.start);
+    return { start: docPos(span.start + found.start), end: docPos(span.start + found.end) };
+  };
+
+  const nextStart = (paragraph: number, fallback: DocPos): DocPos => {
+    const spans = host.session?.index.paragraphs ?? [];
+    const next = spans[paragraph + 1];
+    const own = spans[paragraph];
+    if (next === undefined || own === undefined || next.story !== own.story) return fallback;
+    const same =
+      next.cell?.table === own.cell?.table &&
+      next.cell?.row === own.cell?.row &&
+      next.cell?.column === own.cell?.column;
+    return same ? next.start : fallback;
+  };
+
+  let clicks = { count: 0, at: 0, x: 0, y: 0 };
+  const countClick = (event: PointerEvent): number => {
+    const near =
+      Math.abs(event.clientX - clicks.x) <= CLICK_RADIUS_PX &&
+      Math.abs(event.clientY - clicks.y) <= CLICK_RADIUS_PX;
+    const soon = event.timeStamp - clicks.at <= CLICK_WINDOW_MS;
+    const count = near && soon ? clicks.count + 1 : 1;
+    clicks = { count, at: event.timeStamp, x: event.clientX, y: event.clientY };
+    return ((count - 1) % 3) + 1;
+  };
+
+  const setRange = (anchor: DocPos, to: DocPos, page?: number): void => {
+    if (anchor === to) run('selection.setCaret', { pos: to, page });
+    else run('selection.setRange', { anchor, focus: to });
+  };
+
+  const dragOptions = { owner, scroller, autoscroll: true };
+
+  const selectBy = (event: PointerEvent, unit: Unit, from: DocRange): void => {
+    startDrag(event, dragOptions, {
+      move: (point) => {
+        const located = geometry.locate(point.x, point.y);
+        const hit = hitIn(located);
+        if (hit === undefined) return;
+        if (unit === 'character') {
+          if (hit.pos === host.selection.focus) return;
+          setRange(from.start, hit.pos, hit.page);
+          return;
+        }
+        const reached = rangeAround(unit, hit, located?.point);
+        if (reached.start < from.start) setRange(from.end, reached.start);
+        else setRange(from.start, docPos(Math.max(from.end, reached.end)));
+      },
+      end: () => undefined,
+    });
+  };
+
+  const showDrop = (hit: Hit | undefined): void => {
+    const session = host.session;
+    const placed =
+      hit === undefined || session === undefined
+        ? undefined
+        : placedCaret(session, geometry, hit.pos, hit.affinity, hit.page);
+    if (placed === undefined) {
+      dropCaret.style.display = 'none';
+      return;
+    }
+    styleOf(dropCaret, {
+      display: 'block',
+      left: px(placed.box.left - 1),
+      top: px(placed.box.top),
+      height: px(placed.box.height),
+    });
+  };
+
+  const movePiece = (event: PointerEvent, range: DocRange, click: () => void): void => {
+    let moving = false;
+    let target: Hit | undefined;
+    startDrag(event, dragOptions, {
+      move: (point) => {
+        if (!moving) {
+          const away = Math.hypot(point.x - event.clientX, point.y - event.clientY);
+          if (away < DRAG_THRESHOLD_PX) return;
+          moving = true;
+        }
+        target = hitClient(point.x, point.y);
+        host.rendered.style.cursor = point.copy ? 'copy' : 'move';
+        showDrop(target);
+      },
+      end: (point, cancelled) => {
+        showDrop(undefined);
+        host.rendered.style.cursor = '';
+        if (cancelled) return;
+        if (!moving) {
+          click();
+          return;
+        }
+        if (target === undefined) return;
+        if (target.pos >= range.start && target.pos <= range.end) return;
+        dropObject();
+        run('clipboard.moveRange', { from: range, to: target.pos, copy: point.copy });
+      },
+    });
+  };
+
+  const dragEdge = (event: PointerEvent, edge: TableEdge, located: LocatedPoint): void => {
+    const at = anchorPointOf(edge);
+    const session = host.session;
+    if (at === undefined || session === undefined) return;
+    const anchor = hitAt(session.index, located.page.fragment, at, activeStory())?.pos;
+    if (anchor === undefined) return;
+    gestures += 1;
+    const zoom = host.zoom === 0 ? 1 : host.zoom;
+    host.root.setAttribute('data-docier-dragging', edge.kind);
+    let moved = false;
+    const apply = (point: DragPoint): void => {
+      if (edge.kind === 'column') {
+        const delta = point.x - event.clientX;
+        if (!moved && Math.abs(delta) < 2) return;
+        moved = true;
+        const next = resizeColumns(edge, delta, zoom, located.page.fragment);
+        run('table.resize', { anchor, ...next, from: edge.table.box.x }, inGesture('table'));
+        return;
+      }
+      const delta = point.y - event.clientY;
+      if (!moved && Math.abs(delta) < 2) return;
+      moved = true;
+      run(
+        'table.resize',
+        { anchor, row: edge.row, heightTwips: resizeRow(edge, delta, zoom) },
+        inGesture('table'),
+      );
+    };
+    startDrag(event, { ...dragOptions, autoscroll: false }, {
+      move: apply,
+      end: (_point, cancelled) => {
+        host.root.removeAttribute('data-docier-dragging');
+        if (cancelled && moved) run('history.undo');
+      },
+    });
+  };
+
+  const objectElement = (id: string): HTMLElement | undefined => {
+    for (const node of host.rendered.querySelectorAll<HTMLElement>(`[${ATTR.objectId}]`)) {
+      if (node.getAttribute(ATTR.objectId) === id) return node;
+    }
+    return undefined;
+  };
+
+  const dragObjectHandle = (event: PointerEvent, handle: ObjectHandle): void => {
     const id = selectedObject();
-    if (session === undefined || id === undefined) return;
-    const found = findObjectBox(session.layout, id);
-    if (found === undefined) return;
-    event.preventDefault();
-    composer.focus({ preventScroll: true });
+    const session = host.session;
+    const found = id === undefined || session === undefined ? undefined : findObjectBox(session.layout, id);
+    if (id === undefined || found === undefined) return;
     startObjectResize({
       document: owner,
       handle,
@@ -692,570 +623,490 @@ export const attachInput = (host: InputHost): InputHandle => {
       zoom: host.zoom,
       clientX: event.clientX,
       clientY: event.clientY,
-      target: objectElementOf(id),
+      target: objectElement(id),
       commit: ({ widthTwips, heightTwips }) => {
-        run(`${PREFIX}object.setSize`, { objectId: id, widthTwips, heightTwips });
-        paintObjectHandles();
-        paintCaret();
+        run('object.setSize', { objectId: id, widthTwips, heightTwips });
+        refresh();
       },
     });
   };
 
-  let dragging = false;
-  let columnGuide: HTMLElement | undefined;
-  let armed: { readonly from: DocRange; readonly x: number; readonly y: number } | undefined =
-    undefined;
-  let dragSource: DocRange | undefined = undefined;
-  let dropPos: DocPos | undefined = undefined;
-  let armedObject: { readonly range: DocRange; readonly x: number; readonly y: number } | undefined =
-    undefined;
-
-  const run = (command: string, args?: unknown): void => {
-    void host.commands.execute(command, args);
+  const linkAt = (event: Event): string | undefined => {
+    const target = event.target;
+    const node = target instanceof Element ? target.closest(`[${ATTR.hyperlink}]`) : null;
+    const id = node?.getAttribute(ATTR.hyperlink) ?? '';
+    const resolved = id === '' ? undefined : host.session?.model.relationshipTarget(id);
+    return resolved !== undefined && /^(https?|mailto|tel):/i.test(resolved) ? resolved : undefined;
   };
 
-  const tableEdgeAt = (clientX: number, clientY: number): TableEdge | undefined => {
-    if (index() === undefined) return undefined;
-    const zoom = host.zoom === 0 ? 1 : host.zoom;
-    const tolerance = fromCssPx(COLUMN_EDGE_PX, zoom);
-    for (const sheet of sheets()) {
-      const box = pageBox(sheet);
-      if (clientX < box.left || clientX > box.left + box.width) continue;
-      if (clientY < box.top || clientY > box.top + box.height) continue;
-      const pageIndex = Number(sheet.getAttribute(ATTR.page) ?? '-1');
-      const page = pageFragmentOf(pageIndex);
-      if (page === undefined) return undefined;
-      const point = clientToPage(page, { left: box.left, top: box.top }, clientX, clientY, zoom);
-      const table = tableWidthEdgeInPage(page, point, tolerance);
-      if (table !== undefined) return { kind: 'table', ...table };
-      const column = columnEdgeInPage(page, point, tolerance);
-      const row = rowEdgeInPage(page, point, tolerance);
-      if (column !== undefined && row !== undefined) {
-        const columnDistance = Math.abs((point.x as number) - (column.x as number));
-        const rowDistance = Math.abs((point.y as number) - (row.y as number));
-        return rowDistance < columnDistance ? { kind: 'row', ...row } : { kind: 'column', ...column };
-      }
-      if (row !== undefined) return { kind: 'row', ...row };
-      if (column !== undefined) return { kind: 'column', ...column };
-      return undefined;
+  const enterRegion = (region: 'header' | 'footer', located: LocatedPoint): void => {
+    run(`insert.${region}`, { page: located.page.index });
+    const hit = hitIn(located);
+    if (activeStory() !== bodyStory() && hit !== undefined) {
+      run('selection.setCaret', { pos: hit.pos, page: hit.page });
     }
-    return undefined;
   };
 
-  const guideFor = (kind: 'column' | 'row'): HTMLElement => {
-    if (columnGuide === undefined) {
-      columnGuide = owner.createElement('div');
-      columnGuide.className = 'docier-column-guide';
-      host.rendered.appendChild(columnGuide);
-    }
-    const shared = `position:absolute;z-index:${String(GUIDE_Z_INDEX)};pointer-events:none;background-color:var(--docier-accent,#185abd);`;
-    columnGuide.style.cssText =
-      kind === 'column'
-        ? `${shared}top:0;bottom:0;width:1px;`
-        : `${shared}left:0;right:0;height:1px;`;
-    return columnGuide;
+  const leaveRegion = (located: LocatedPoint): void => {
+    const hit = hitIn(located, bodyStory());
+    if (hit !== undefined) run('selection.setCaret', { pos: hit.pos, page: hit.page });
   };
 
-  const startRowDrag = (edge: RowEdge, event: PointerEvent): void => {
-    const zoom = host.zoom === 0 ? 1 : host.zoom;
-    const anchor = hitTest(event.clientX, event.clientY)?.pos;
-    const startY = event.clientY;
-    const base = edge.height;
-    const guide = guideFor('row');
-    const baseBox = host.rendered.getBoundingClientRect();
-    let pending = mpToTwip(base);
-    guide.hidden = false;
-
-    const onMove = (moveEvent: PointerEvent): void => {
-      const delta = fromCssPx(moveEvent.clientY - startY, zoom);
-      const height = mp(
-        Math.max(MIN_ROW_HEIGHT_MP as number, (base as number) + (delta as number)) as number,
-      );
-      pending = mpToTwip(height);
-      guide.style.top = `${String(Math.round(moveEvent.clientY - baseBox.top))}px`;
-    };
-    const finish = (): void => {
-      guide.hidden = true;
-      owner.removeEventListener('pointermove', onMove);
-      owner.removeEventListener('pointerup', finish);
-      owner.removeEventListener('pointercancel', finish);
-      if (pending !== mpToTwip(base)) {
-        run(`${PREFIX}table.setRowHeight`, {
-          row: edge.row,
-          heightTwips: pending,
-          ...(anchor === undefined ? {} : { anchor }),
-        });
-      }
-    };
-    guide.style.top = `${String(Math.round(event.clientY - baseBox.top))}px`;
-    owner.addEventListener('pointermove', onMove);
-    owner.addEventListener('pointerup', finish);
-    owner.addEventListener('pointercancel', finish);
-    event.preventDefault();
-  };
-
-  const startEdgeDrag = (edge: TableEdge, event: PointerEvent): void => {
-    if (edge.kind === 'row') {
-      startRowDrag(edge, event);
-      return;
-    }
-    if (edge.kind === 'table') {
-      startTableWidthDrag(edge, event);
-      return;
-    }
-    startColumnDrag(edge, event);
-  };
-
-  const startTableWidthDrag = (edge: TableWidthEdge, event: PointerEvent): void => {
-    const zoom = host.zoom === 0 ? 1 : host.zoom;
-    const anchor = hitTest(event.clientX, event.clientY)?.pos;
-    const startX = event.clientX;
-    const base = edge.width;
-    const direction = edge.side === 'right' ? 1 : -1;
-    const guide = guideFor('column');
-    const baseBox = host.rendered.getBoundingClientRect();
-    let pending = mpToTwip(base);
-    guide.hidden = false;
-
-    const onMove = (moveEvent: PointerEvent): void => {
-      const delta = fromCssPx(direction * (moveEvent.clientX - startX), zoom);
-      const width = mp(Math.max(MIN_TABLE_WIDTH_MP as number, (base as number) + (delta as number)) as number);
-      pending = mpToTwip(width);
-      guide.style.left = `${String(
-        Math.round(moveEvent.clientX - baseBox.left - (direction > 0 ? 0 : 1)),
-      )}px`;
-    };
-    const finish = (): void => {
-      guide.hidden = true;
-      owner.removeEventListener('pointermove', onMove);
-      owner.removeEventListener('pointerup', finish);
-      owner.removeEventListener('pointercancel', finish);
-      if (pending !== mpToTwip(base)) {
-        run(`${PREFIX}table.setWidth`, {
-          widthTwips: pending,
-          fromWidths: edge.columns,
-          ...(anchor === undefined ? {} : { anchor }),
-        });
-      }
-    };
-    guide.style.left = `${String(
-      Math.round(event.clientX - baseBox.left - (direction > 0 ? 0 : 1)),
-    )}px`;
-    owner.addEventListener('pointermove', onMove);
-    owner.addEventListener('pointerup', finish);
-    owner.addEventListener('pointercancel', finish);
-    event.preventDefault();
-  };
-
-  const startColumnDrag = (edge: ColumnEdge, event: PointerEvent): void => {
-    const zoom = host.zoom === 0 ? 1 : host.zoom;
-    const anchor = hitTest(event.clientX, event.clientY)?.pos;
-    const startX = event.clientX;
-    const base = edge.width;
-    const guide = guideFor('column');
-    const baseBox = host.rendered.getBoundingClientRect();
-    let pending = mpToTwip(base);
-    const widths = [...edge.widths];
-    guide.hidden = false;
-
-    const onMove = (moveEvent: PointerEvent): void => {
-      const delta = fromCssPx(moveEvent.clientX - startX, zoom);
-      const width = mp(Math.max(MIN_COLUMN_WIDTH_MP as number, (base as number) + (delta as number)) as number);
-      pending = mpToTwip(width);
-      widths[edge.column] = pending;
-      guide.style.left = `${String(Math.round(moveEvent.clientX - baseBox.left))}px`;
-    };
-    const finish = (): void => {
-      guide.hidden = true;
-      owner.removeEventListener('pointermove', onMove);
-      owner.removeEventListener('pointerup', finish);
-      owner.removeEventListener('pointercancel', finish);
-      if (pending !== mpToTwip(base)) {
-        run(`${PREFIX}table.setColumnWidth`, {
-          column: edge.column,
-          widthTwips: pending,
-          widths,
-          ...(anchor === undefined ? {} : { anchor }),
-        });
-      }
-    };
-    guide.style.left = `${String(Math.round(event.clientX - baseBox.left))}px`;
-    owner.addEventListener('pointermove', onMove);
-    owner.addEventListener('pointerup', finish);
-    owner.addEventListener('pointercancel', finish);
-    event.preventDefault();
-  };
-
-  const onHover = (event: PointerEvent): void => {
-    if (dragging) return;
-    const handle = objectHandleAt(event.clientX, event.clientY);
-    if (handle !== undefined) {
-      host.rendered.style.cursor = HANDLE_CURSORS[handle];
-      return;
-    }
-    if (objectAtPoint(event.clientX, event.clientY) !== undefined) {
-      host.rendered.style.cursor = 'move';
-      return;
-    }
-    const edge = tableEdgeAt(event.clientX, event.clientY);
-    host.rendered.style.cursor =
-      edge === undefined
-        ? ''
-        : edge.kind === 'row'
-          ? 'row-resize'
-          : edge.kind === 'table'
-            ? 'ew-resize'
-            : 'col-resize';
-  };
-
-  const releasePointer = (): void => {
-    dragging = false;
-    armed = undefined;
-    armedObject = undefined;
-    dragSource = undefined;
-    dropPos = undefined;
-    owner.removeEventListener('pointermove', onPointerMove);
-    owner.removeEventListener('pointerup', onPointerUp);
-  };
-
-  const inSelection = (pos: DocPos): boolean => {
+  const inSelection = (hit: Hit): boolean => {
     if (isCollapsed(host.selection)) return false;
     const range = rangeAsDocRange(host.selection);
-    return (pos as number) > (range.start as number) && (pos as number) < (range.end as number);
+    return hit.pos >= range.start && hit.pos <= range.end;
   };
 
-  const linkTargetAt = (event: PointerEvent): string | undefined => {
-    const target = event.target;
-    if (!(target instanceof Element)) return undefined;
-    const node = target.closest(`[${ATTR.hyperlink}]`);
-    if (node === null) return undefined;
-    const id = node.getAttribute(ATTR.hyperlink) ?? '';
-    if (id === '') return undefined;
-    const model = host.session?.model;
-    const resolved = model?.relationshipTarget(id);
-    if (resolved === undefined) return undefined;
-    return /^(https?|mailto|tel):/i.test(resolved) ? resolved : undefined;
+  const overSelection = (event: PointerEvent): boolean => {
+    const at = geometry.surface(event.clientX, event.clientY);
+    for (const node of Array.from(selectionLayer.children)) {
+      if (!(node instanceof HTMLElement)) continue;
+      const left = Number.parseFloat(node.style.left);
+      const top = Number.parseFloat(node.style.top);
+      const right = left + Number.parseFloat(node.style.width);
+      const bottom = top + Number.parseFloat(node.style.height);
+      if (at.left >= left && at.left <= right && at.top >= top && at.top <= bottom) return true;
+    }
+    return false;
   };
 
-  const onPointerDown = (event: PointerEvent): void => {
-    const button = buttonOf(event);
-    if (button === 0 && (event.ctrlKey || event.metaKey)) {
-      const url = linkTargetAt(event);
+  const onPress = (event: PointerEvent, located: LocatedPoint): void => {
+    const primary = event.button === 0;
+    if (primary && (event.ctrlKey || event.metaKey)) {
+      const url = linkAt(event);
       if (url !== undefined) {
-        event.preventDefault();
-        owner.defaultView?.open(url, '_blank', 'noopener,noreferrer');
+        view?.open(url, '_blank', 'noopener,noreferrer');
         return;
       }
     }
-    if (button === 0) {
+    const count = primary ? countClick(event) : 1;
+    const region = regionAt(located);
+    const editingRegion = activeStory() !== bodyStory();
+    if (primary && count === 2 && host.editable) {
+      if (!editingRegion && (region === 'header' || region === 'footer')) {
+        enterRegion(region, located);
+        return;
+      }
+      if (editingRegion && region === 'body') {
+        leaveRegion(located);
+        return;
+      }
+    }
+    if (editingRegion && region === 'body') {
+      if (primary) leaveRegion(located);
+      return;
+    }
+    if (primary) {
       const handle = objectHandleAt(event.clientX, event.clientY);
       if (handle !== undefined) {
-        startResize(handle, event);
-        return;
-      }
-      const object = objectAtPoint(event.clientX, event.clientY);
-      if (object !== undefined) {
-        event.preventDefault();
-        composer.focus({ preventScroll: true });
-        const additive = event.shiftKey || event.metaKey || event.ctrlKey;
-        if (additive || selectedObject() !== object.objectId) {
-          run(`${PREFIX}object.select`, { objectId: object.objectId, additive });
-        }
-        paintObjectHandles();
-        paintCaret();
-        armedObject = { range: object.range, x: event.clientX, y: event.clientY };
-        dragging = true;
-        owner.addEventListener('pointermove', onPointerMove);
-        owner.addEventListener('pointerup', onPointerUp);
+        dragObjectHandle(event, handle);
         return;
       }
     }
-    const edge = button === 0 ? tableEdgeAt(event.clientX, event.clientY) : undefined;
+    const object = objectAt(located);
+    if (object !== undefined) {
+      const additive = primary && (event.shiftKey || event.metaKey || event.ctrlKey);
+      if (additive || selectedObject() !== object.objectId) {
+        run('object.select', { objectId: object.objectId, additive });
+      }
+      refresh();
+      if (primary && host.editable) movePiece(event, object.range, () => undefined);
+      return;
+    }
+    const edge = primary && count === 1 ? edgeAt(located) : undefined;
     if (edge !== undefined) {
-      dropObjectSelection();
-      startEdgeDrag(edge, event);
+      dropObject();
+      dragEdge(event, edge, located);
       return;
     }
-    const hit = hitTest(event.clientX, event.clientY);
+    const hit = hitIn(located);
     if (hit === undefined) return;
-    if (button !== 0 && inSelection(hit.pos)) return;
-    if (button === 0) dropObjectSelection();
-    event.preventDefault();
-    composer.focus({ preventScroll: true });
-    if (button === 0 && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
-      const clicks = Number.isFinite(event.detail) ? event.detail : 1;
-      if (clicks >= 3) {
-        run(`${PREFIX}selection.selectParagraph`, { pos: hit.pos });
-        paintCaret();
-        paintSelection();
-        return;
+    dropObject();
+    if (!primary) {
+      if (!inSelection(hit) && !overSelection(event)) {
+        run('selection.setCaret', { pos: hit.pos, page: hit.page });
       }
-      if (clicks === 2) {
-        run(`${PREFIX}selection.selectWord`, { pos: hit.pos });
-        paintCaret();
-        paintSelection();
-        return;
-      }
-    }
-    if (!event.shiftKey && inSelection(hit.pos)) {
-      armed = { from: rangeAsDocRange(host.selection), x: event.clientX, y: event.clientY };
-    } else if (event.shiftKey) {
-      run(`${PREFIX}selection.extendTo`, { pos: hit.pos });
-    } else {
-      run(`${PREFIX}selection.setCaret`, { pos: hit.pos, page: hit.page });
-    }
-    dragging = true;
-    owner.addEventListener('pointermove', onPointerMove);
-    owner.addEventListener('pointerup', onPointerUp);
-  };
-
-  const onPointerMove = (event: PointerEvent): void => {
-    if (!dragging) return;
-    if (armedObject !== undefined && dragSource === undefined) {
-      const travelled =
-        Math.abs(event.clientX - armedObject.x) + Math.abs(event.clientY - armedObject.y);
-      if (travelled < DRAG_THRESHOLD_PX) return;
-      dragSource = armedObject.range;
-      armedObject = undefined;
-      dropObjectSelection();
-    }
-    if (armed !== undefined && dragSource === undefined) {
-      const travelled =
-        Math.abs(event.clientX - armed.x) + Math.abs(event.clientY - armed.y);
-      if (travelled < DRAG_THRESHOLD_PX) return;
-      dragSource = armed.from;
-      armed = undefined;
-    }
-    if (dragSource !== undefined) {
-      event.preventDefault();
-      const hit = hitTest(event.clientX, event.clientY);
-      if (hit !== undefined) dropPos = hit.pos;
       return;
     }
-    const hit = hitTest(event.clientX, event.clientY);
-    if (hit === undefined) return;
-    event.preventDefault();
-    run(`${PREFIX}selection.extendTo`, { pos: hit.pos });
+    if (event.shiftKey) {
+      const anchor = host.selection.anchor;
+      setRange(anchor, hit.pos, hit.page);
+      selectBy(event, 'character', { start: anchor, end: anchor });
+      return;
+    }
+    if (count === 1 && inLineMargin(located)) {
+      const line = rangeAround('line', hit, located.point);
+      setRange(line.start, line.end);
+      selectBy(event, 'line', line);
+      return;
+    }
+    if (count > 1) {
+      const unit: Unit = count === 2 ? 'word' : 'paragraph';
+      const range = rangeAround(unit, hit);
+      setRange(range.start, range.end, hit.page);
+      selectBy(event, unit, range);
+      return;
+    }
+    const place = (): void => run('selection.setCaret', { pos: hit.pos, page: hit.page });
+    if (host.editable && overSelection(event)) {
+      movePiece(event, rangeAsDocRange(host.selection), place);
+      return;
+    }
+    place();
+    selectBy(event, 'character', { start: host.selection.anchor, end: host.selection.anchor });
   };
 
-  const onPointerUp = (event: PointerEvent): void => {
-    const source = dragSource;
-    const target = dropPos;
-    const copy = event.ctrlKey || event.altKey || event.metaKey;
-    releasePointer();
-    if (source === undefined || target === undefined) return;
-    run(`${PREFIX}clipboard.moveRange`, { from: source, to: target, copy });
+  let touch: { x: number; y: number; timer: number | undefined } | undefined;
+
+  const endTouch = (): void => {
+    if (touch?.timer !== undefined) view?.clearTimeout(touch.timer);
+    touch = undefined;
   };
 
-  const onCopy = (event: Event): void => {
-    event.preventDefault();
-    run(`${PREFIX}clipboard.copy`, { data: clipboardDataOf(event) });
+  const onTouchStart = (event: PointerEvent): void => {
+    endTouch();
+    const { clientX, clientY } = event;
+    const timer = view?.setTimeout(() => {
+      endTouch();
+      const hit = hitClient(clientX, clientY);
+      if (hit === undefined) return;
+      const word = rangeAround('word', hit);
+      setRange(word.start, word.end, hit.page);
+      focus();
+    }, LONG_PRESS_MS);
+    touch = { x: clientX, y: clientY, timer };
   };
 
-  const onCut = (event: Event): void => {
-    event.preventDefault();
-    run(`${PREFIX}clipboard.cut`, { data: clipboardDataOf(event) });
-  };
-
-  const onDragStart = (event: Event): void => {
-    const data = dataTransferOf(event);
-    if (data === undefined) return;
-    run(`${PREFIX}clipboard.copy`, { data });
-  };
-
-  const onDragOver = (event: Event): void => {
-    if (dataTransferOf(event) === undefined) return;
-    event.preventDefault();
-  };
-
-  const insertImageFile = (data: ClipboardDataLike, at: DocPos | undefined): boolean => {
-    const file = firstImageFile(data.files);
-    if (file === undefined) return false;
-    void (async (): Promise<void> => {
-      const args = await imageArgsOf(file).catch(() => undefined);
-      if (args === undefined) {
-        await host.commands.execute(`${PREFIX}object.insertImage`);
-        return;
+  const onTouchEnd = (event: PointerEvent): void => {
+    if (touch === undefined) return;
+    endTouch();
+    const located = geometry.locate(event.clientX, event.clientY);
+    if (located === undefined) return;
+    const object = objectAt(located);
+    if (object !== undefined) run('object.select', { objectId: object.objectId });
+    else {
+      dropObject();
+      const region = regionAt(located);
+      const count = countClick(event);
+      if (count === 2 && activeStory() === bodyStory() && (region === 'header' || region === 'footer')) {
+        enterRegion(region, located);
+      } else {
+        const hit = hitIn(located);
+        if (hit !== undefined && count === 2) {
+          const word = rangeAround('word', hit);
+          setRange(word.start, word.end, hit.page);
+        } else if (hit !== undefined) {
+          run('selection.setCaret', { pos: hit.pos, page: hit.page });
+        }
       }
-      if (at !== undefined) {
-        await host.commands.execute(`${PREFIX}selection.setCaret`, { pos: at });
-      }
-      await host.commands.execute(`${PREFIX}object.insertImage`, args);
-    })();
-    return true;
+    }
+    focus();
   };
 
-  const onDropEvent = (event: Event): void => {
-    const data = dataTransferOf(event);
-    if (data === undefined) return;
+  const onScrollbar = (event: MouseEvent): boolean => {
+    const pane = scroller();
+    if (pane === undefined || event.target !== pane) return false;
+    const box = pane.getBoundingClientRect();
+    return (
+      event.clientX > box.left + pane.clientLeft + pane.clientWidth ||
+      event.clientY > box.top + pane.clientTop + pane.clientHeight
+    );
+  };
+
+  const foreign = (event: Event): boolean =>
+    event.target instanceof Element && event.target.closest('[data-docier-widget]') !== null;
+
+  listen<PointerEvent>(host.root, 'pointerdown', (event) => {
+    if (onScrollbar(event) || foreign(event) || event.button === 1) return;
+    if (event.pointerType === 'touch') {
+      onTouchStart(event);
+      return;
+    }
+    const located = geometry.locate(event.clientX, event.clientY, event.target);
+    if (located === undefined) return;
     event.preventDefault();
-    const point = clientPointOf(event);
-    const hit = point === undefined ? undefined : hitTest(point.x, point.y);
-    if (insertImageFile(data, hit?.pos)) return;
-    run(`${PREFIX}clipboard.paste`, hit === undefined ? { data } : { data, at: hit.pos });
+    focus();
+    onPress(event, located);
+  });
+  listen<PointerEvent>(host.root, 'pointerup', (event) => {
+    if (event.pointerType === 'touch') onTouchEnd(event);
+  });
+  listen(host.root, 'pointercancel', endTouch);
+  listen<MouseEvent>(host.root, 'mousedown', (event) => {
+    if (!onScrollbar(event) && !foreign(event)) event.preventDefault();
+  });
+
+  const cursorAt = (event: PointerEvent): string => {
+    const located = geometry.locate(event.clientX, event.clientY);
+    if (located === undefined || !located.inside) return 'default';
+    const handle = objectHandleAt(event.clientX, event.clientY);
+    if (handle !== undefined) return HANDLE_CURSORS[handle];
+    if (objectAt(located) !== undefined) return host.editable ? 'move' : 'default';
+    const edge = edgeAt(located);
+    if (edge !== undefined) return edge.kind === 'row' ? 'row-resize' : 'col-resize';
+    if ((event.ctrlKey || event.metaKey) && linkAt(event) !== undefined) return 'pointer';
+    if (inLineMargin(located)) return 'default';
+    return 'text';
+  };
+
+  listen<PointerEvent>(host.root, 'pointermove', (event) => {
+    if (touch !== undefined) {
+      if (Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > CLICK_RADIUS_PX * 2) endTouch();
+      return;
+    }
+    if (event.buttons !== 0 || event.pointerType === 'touch' || foreign(event)) return;
+    host.rendered.style.cursor = cursorAt(event);
+  });
+
+  const caretCell = (): boolean => {
+    const slot = host.session?.resolve(host.selection.focus)?.slot;
+    return slot !== undefined && cellTrailOf(slot.element).length > 0;
+  };
+
+  const onTab = (event: KeyboardEvent): void => {
+    const session = host.session;
+    const target = session?.resolve(host.selection.focus);
+    if (session === undefined || target === undefined) return;
+    if (caretCell()) {
+      run('table.navigate', { direction: event.shiftKey ? 'previous' : 'next' });
+      return;
+    }
+    const wide = !isCollapsed(host.selection);
+    const several = wide && session.resolve(host.selection.anchor)?.slot !== target.slot;
+    const atStart = target.offset === 0;
+    if (listKindAt(session.model, target.slot.element) !== undefined && (atStart || wide || event.shiftKey)) {
+      run(event.shiftKey ? 'numbering.promote' : 'numbering.demote');
+      return;
+    }
+    if (event.shiftKey) run('format.decreaseIndent');
+    else if (several) run('format.increaseIndent');
+    else run('edit.insertTab');
   };
 
   const pageStep = (): number => {
-    const scroller = scrollerOf();
-    const height = scroller === undefined ? 0 : scroller.getBoundingClientRect().height;
-    const stop = caretOf();
-    const lineHeight = stop === undefined || stop.height <= 0 ? 0 : toCssPx(stop.height, host.zoom);
-    if (height <= 0 || lineHeight <= 0) return 1;
-    return Math.max(1, Math.floor(height / lineHeight) - 1);
+    const height = scroller()?.getBoundingClientRect().height ?? 0;
+    const line = host.session?.index.lineAt(host.selection.focus, host.selection.affinity);
+    const size = line === undefined ? 0 : toCssPx(line.box.height, host.zoom === 0 ? 1 : host.zoom);
+    return height <= 0 || size <= 0 ? 1 : Math.max(1, Math.floor(height / size) - 2);
   };
 
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.isComposing) return;
-    if (event.key === 'Escape' && (dragSource !== undefined || armed !== undefined)) {
+  const onEscape = (event: KeyboardEvent): boolean => {
+    if (selectedObject() !== undefined) {
       event.preventDefault();
-      releasePointer();
+      dropObject();
+      return true;
+    }
+    if (activeStory() !== bodyStory()) {
+      event.preventDefault();
+      run('insert.closeHeaderFooter');
+      return true;
+    }
+    return false;
+  };
+
+  let plainPaste = false;
+  listen(field, 'keyup', () => {
+    plainPaste = false;
+  });
+  listen<KeyboardEvent>(field, 'keydown', (event) => {
+    plainPaste = (event.ctrlKey || event.metaKey) && event.shiftKey && keyNameOf(event) === 'v';
+    if (event.defaultPrevented || event.isComposing || event.key === 'Process') return;
+    if (event.key === 'Escape') {
+      onEscape(event);
       return;
     }
-    if (event.key === 'Escape' && selectedObject() !== undefined) {
+    const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (event.key === 'Tab' && plain) {
       event.preventDefault();
-      dropObjectSelection();
-      paintCaret();
+      dropObject();
+      onTab(event);
       return;
     }
-    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      if (insideTable()) {
-        event.preventDefault();
-        dropObjectSelection();
-        run(`${PREFIX}table.navigate`, { direction: event.shiftKey ? 'previous' : 'next' });
-        return;
-      }
-      if (insideList()) {
-        event.preventDefault();
-        dropObjectSelection();
-        run(event.shiftKey ? `${PREFIX}numbering.promote` : `${PREFIX}numbering.demote`);
-        return;
-      }
+    if ((event.key === 'PageDown' || event.key === 'PageUp') && plain) {
       event.preventDefault();
-      if (!event.shiftKey && selectedObject() === undefined) {
-        dropObjectSelection();
-        run(`${PREFIX}edit.insertTab`);
-      }
-      return;
-    }
-    if ((event.key === 'PageDown' || event.key === 'PageUp') && !event.ctrlKey && !event.altKey && !event.metaKey) {
-      event.preventDefault();
-      run(`${PREFIX}selection.${event.key === 'PageDown' ? 'movePageDown' : 'movePageUp'}`, {
+      run(`selection.${event.key === 'PageDown' ? 'movePageDown' : 'movePageUp'}`, {
         lines: pageStep(),
         extend: event.shiftKey,
       });
       return;
     }
-    const mac = isMacPlatform();
-    for (const rule of KEY_RULES) {
-      if (!matchesRule(rule, event, mac)) continue;
-      event.preventDefault();
-      if (CLEARING_PREFIXES.some((prefix) => rule.command.startsWith(prefix))) {
-        dropObjectSelection();
-        paintCaret();
-      }
-      run(rule.command, rule.movement === true ? { extend: event.shiftKey } : undefined);
-      return;
-    }
-  };
-
-  const onBeforeInput = (event: InputEvent): void => {
-    if (event.inputType.startsWith('insertComposition')) return;
+    const action = actionFor(event);
+    if (action === undefined) return;
     event.preventDefault();
-    dropObjectSelection();
-    const command = INPUT_COMMANDS[event.inputType];
-    if (command === undefined) return;
-    if (command === `${PREFIX}edit.insertText`) {
-      const text = event.data ?? '';
-      if (text !== '') run(command, { text });
+    const object = selectedObject();
+    if (object !== undefined && /edit\.delete(Backward|Forward)$/.test(action.command)) {
+      run('object.delete');
+      refresh();
       return;
     }
-    run(command);
+    if (action.movement === true || action.command.includes('.edit.')) dropObject();
+    run(action.command, action.args);
+  });
+
+  const typeText = (text: string): void => {
+    run('edit.insertText', { text });
+    if (text === ' ') run('edit.autoformat');
   };
 
-  const onCompositionEnd = (event: CompositionEvent): void => {
-    const text = event.data ?? '';
-    composer.textContent = '';
-    if (text !== '') run(`${PREFIX}edit.insertText`, { text });
-  };
-
-  const onPaste = (event: ClipboardEvent): void => {
+  listen<InputEvent>(field, 'beforeinput', (event) => {
+    if (event.inputType.startsWith('insertComposition') || composition !== undefined) return;
+    if (event.inputType === 'insertFromComposition') return;
     event.preventDefault();
-    dropObjectSelection();
-    const data = clipboardDataOf(event);
-    if (data !== undefined && insertImageFile(data, undefined)) return;
-    run(`${PREFIX}clipboard.paste`, { data });
-  };
-
-  host.rendered.addEventListener('pointermove', onHover);
-  host.rendered.addEventListener('pointerdown', onPointerDown);
-  composer.addEventListener('keydown', onKeyDown);
-  composer.addEventListener('beforeinput', onBeforeInput);
-  composer.addEventListener('compositionend', onCompositionEnd);
-  composer.addEventListener('paste', onPaste);
-  composer.addEventListener('copy', onCopy);
-  composer.addEventListener('cut', onCut);
-  host.rendered.addEventListener('dragstart', onDragStart);
-  host.rendered.addEventListener('dragover', onDragOver);
-  host.rendered.addEventListener('drop', onDropEvent);
-
-  paintCaret();
-  paintSelection();
-  paintObjectHandles();
-
-  let caretStrikes = 0;
-  const caretWatchdog = owner.defaultView?.setInterval(() => {
-    if (disposed) return;
-    if (owner.activeElement !== composer) {
-      caretStrikes = 0;
+    if (event.inputType.startsWith('insertFrom') || event.inputType.startsWith('deleteBy')) return;
+    dropObject();
+    if (event.inputType === 'insertText' || event.inputType === 'insertReplacementText') {
+      const text = event.data ?? dataOf(event, 'dataTransfer')?.getData('text/plain') ?? '';
+      if (text !== '') typeText(text);
       return;
     }
-    const hidden = caret.style.display === 'none';
-    const dark = blink !== undefined && Number(blink.currentTime ?? 0) >= CARET_BLINK_MS;
-    caretStrikes = hidden || dark ? caretStrikes + 1 : 0;
-    if (caretStrikes < 2) return;
-    caretStrikes = 0;
-    paintCaret();
-    paintSelection();
-    if (blink !== undefined) {
-      blink.currentTime = 0;
-      if (blink.playState === 'finished' || blink.playState === 'idle') blink.play();
+    const command = commandForInput(event.inputType);
+    if (command !== undefined) run(command);
+  });
+
+  const compose = (text: string): void => {
+    const active = composition;
+    if (active === undefined) return;
+    const replace = { start: active.start, end: active.end };
+    run('edit.insertText', { text, replace }, { transaction: { coalesceKey: active.key } });
+    active.end = docPos(active.start + text.length);
+    paintComposition();
+  };
+
+  listen(field, 'compositionstart', () => {
+    if (!host.editable) return;
+    dropObject();
+    gestures += 1;
+    if (!isCollapsed(host.selection)) run('edit.deleteSelection');
+    const at = host.selection.focus;
+    composition = { start: at, end: at, key: `gesture:compose:${String(gestures)}` };
+  });
+  listen<CompositionEvent>(field, 'compositionupdate', (event) => compose(event.data ?? ''));
+  listen<CompositionEvent>(field, 'compositionend', (event) => {
+    if (composition !== undefined) compose(event.data ?? '');
+    composition = undefined;
+    paintComposition();
+    queueMicrotask(fillField);
+  });
+
+  const insertImage = (data: ClipboardDataLike, at: DocPos | undefined): boolean => {
+    const file = firstImageFile(data.files);
+    if (file === undefined) return false;
+    void imageArgsOf(file)
+      .catch(() => undefined)
+      .then((args) => {
+        if (args === undefined || disposed) return;
+        if (at !== undefined) run('selection.setCaret', { pos: at });
+        run('object.insertImage', args);
+      });
+    return true;
+  };
+
+  listen(field, 'copy', (event) => {
+    event.preventDefault();
+    run('clipboard.copy', { data: dataOf(event, 'clipboardData') });
+  });
+  listen(field, 'cut', (event) => {
+    event.preventDefault();
+    run('clipboard.cut', { data: dataOf(event, 'clipboardData') });
+  });
+  listen(field, 'paste', (event) => {
+    event.preventDefault();
+    dropObject();
+    const data = dataOf(event, 'clipboardData');
+    if (plainPaste) {
+      plainPaste = false;
+      run('clipboard.pastePlain', { data });
+      return;
     }
-  }, CARET_WATCHDOG_MS);
+    const rich = data?.getData('text/html') ?? '';
+    if (data !== undefined && rich === '' && insertImage(data, undefined)) return;
+    run('clipboard.paste', { data });
+  });
+
+  listen(host.root, 'dragstart', (event) => event.preventDefault());
+  listen<DragEvent>(host.root, 'dragover', (event) => {
+    if (event.dataTransfer === null || !host.editable) return;
+    event.preventDefault();
+    showDrop(hitClient(event.clientX, event.clientY));
+  });
+  listen<DragEvent>(host.root, 'dragleave', (event) => {
+    if (event.relatedTarget instanceof Node && host.root.contains(event.relatedTarget)) return;
+    showDrop(undefined);
+  });
+  listen<DragEvent>(host.root, 'drop', (event) => {
+    showDrop(undefined);
+    const data = dataOf(event, 'dataTransfer');
+    if (data === undefined || !host.editable) return;
+    event.preventDefault();
+    const hit = hitClient(event.clientX, event.clientY);
+    focus();
+    if (insertImage(data, hit?.pos)) return;
+    run('clipboard.paste', hit === undefined ? { data } : { data, at: hit.pos });
+  });
+
+  const markFocus = (): void => {
+    const on = focused();
+    caret.setFocused(on);
+    host.root.setAttribute('data-docier-focused', on ? 'true' : 'false');
+  };
+  listen(field, 'focus', markFocus);
+  listen(field, 'blur', () => {
+    if (composition !== undefined) {
+      composition = undefined;
+      paintComposition();
+    }
+    markFocus();
+  });
+
+  let frame: number | undefined;
+  listen(
+    host.root.ownerDocument,
+    'scroll',
+    () => {
+      if (isCollapsed(host.selection) || frame !== undefined || view === null) return;
+      frame = view.requestAnimationFrame(() => {
+        frame = undefined;
+        const range = geometry.visible(scroller());
+        if (`${String(Math.max(0, range.from - 1))}:${String(range.to + 1)}` !== paintedRange) {
+          paintSelection();
+        }
+      });
+    },
+    { capture: true, passive: true },
+  );
+
+  const Observer = view?.ResizeObserver;
+  if (Observer !== undefined) {
+    const observer = new Observer(() => refresh());
+    observer.observe(host.rendered);
+    removers.push(() => observer.disconnect());
+  }
+
+  refresh();
+  markFocus();
 
   return {
-    refresh: () => {
-      paintCaret();
-      paintSelection();
-      paintObjectHandles();
-    },
+    refresh,
     reveal: () => {
-      const painted = paintCaret();
-      paintSelection();
-      paintObjectHandles();
-      scrollCaretIntoView(painted);
-      if (blink !== undefined) blink.currentTime = 0;
+      refresh();
+      scrollToFocus();
     },
     focus: () => {
-      composer.focus({ preventScroll: true });
+      focus();
+      refresh();
+    },
+    get focused(): boolean {
+      return focused();
     },
     dispose: () => {
       disposed = true;
-      if (caretWatchdog !== undefined) owner.defaultView?.clearInterval(caretWatchdog);
-      host.rendered.removeEventListener('pointermove', onHover);
-      host.rendered.removeEventListener('pointerdown', onPointerDown);
-      composer.removeEventListener('keydown', onKeyDown);
-      composer.removeEventListener('beforeinput', onBeforeInput);
-      composer.removeEventListener('compositionend', onCompositionEnd);
-      composer.removeEventListener('paste', onPaste);
-      composer.removeEventListener('copy', onCopy);
-      composer.removeEventListener('cut', onCut);
-      host.rendered.removeEventListener('dragstart', onDragStart);
-      host.rendered.removeEventListener('dragover', onDragOver);
-      host.rendered.removeEventListener('drop', onDropEvent);
-      owner.removeEventListener('pointermove', onPointerMove);
-      owner.removeEventListener('pointerup', onPointerUp);
+      endTouch();
+      for (const remove of removers.splice(0)) remove();
+      caret.dispose();
       overlay.remove();
-      composer.remove();
+      field.remove();
+      host.rendered.style.cursor = '';
     },
   };
 };

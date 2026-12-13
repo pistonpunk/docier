@@ -150,55 +150,39 @@ describe('paragraphs inside table cells', () => {
     expect(bodyXml(handle)).not.toContain('<w:b/>');
   });
 
-  it('selects across a cell boundary without editing across it', async () => {
+  it('clears the covered rows when a selection runs from the body into the table', async () => {
     const handle = await editorOf(FIXTURE);
     const session = sessionOf(handle);
-    await run(handle, 'edit.selectAll');
-    expect(handle.selection.anchor).toBe(pos(0));
-    expect(handle.selection.focus).toBe(session.index.documentEnd);
-    expect(session.spansContainers({ start: handle.selection.anchor, end: handle.selection.focus })).toBe(
-      true,
-    );
-    expect(canUndo(handle)).toBe(false);
-    await undo(handle).catch(() => undefined);
-
     const body = session.slots()[0]!;
     const inner = slotAt(handle, 0, 0);
     await run(handle, 'selection.setRange', { anchor: body.start, focus: inner.textEnd });
-    expect(isEnabled(handle, 'edit.deleteSelection')).toBe(false);
-    expect(reasonOf(handle, 'edit.deleteSelection')).toBe(
-      'The selection crosses a cell boundary; this build edits one cell at a time',
-    );
-    expect(isEnabled(handle, 'edit.insertText')).toBe(false);
-    expect(reasonOf(handle, 'edit.insertText')).toBe(
-      'The selection crosses a cell boundary; this build edits one cell at a time',
-    );
-    expect(isEnabled(handle, 'edit.splitParagraph')).toBe(false);
+    expect(isEnabled(handle, 'edit.deleteSelection')).toBe(true);
+    await run(handle, 'edit.deleteSelection');
+    expect(documentText(handle)).toBe('\na2\nb2\nbeta');
+    await undo(handle);
     expect(documentText(handle)).toBe('alpha\na1\nb1\na2\nb2\nbeta');
   });
 
-  it('refuses to delete across the edge of a cell', async () => {
+  it('empties the cells of a cell selection and keeps the table', async () => {
+    const handle = await editorOf(FIXTURE);
+    await run(handle, 'selection.setRange', {
+      anchor: slotAt(handle, 0, 0).start,
+      focus: slotAt(handle, 1, 0).textEnd,
+    });
+    await run(handle, 'edit.deleteSelection');
+    expect(documentText(handle)).toBe('alpha\n\nb1\n\nb2\nbeta');
+  });
+
+  it('changes nothing at the outer edge of a cell', async () => {
     const handle = await editorOf(FIXTURE);
     const before = documentText(handle);
-    const first = slotAt(handle, 0, 0);
-    await run(handle, 'selection.setCaret', { pos: first.start });
-    expect(reasonOf(handle, 'edit.deleteBackward')).toBe(
-      'The caret is at the start of this cell; this build does not delete into the content before it',
-    );
-    expect(isEnabled(handle, 'edit.deleteBackward')).toBe(false);
-
-    const last = slotAt(handle, 1, 1);
-    await run(handle, 'selection.setCaret', { pos: last.textEnd });
-    expect(reasonOf(handle, 'edit.deleteForward')).toBe(
-      'The caret is at the end of this cell; this build does not delete into the content after it',
-    );
-    expect(isEnabled(handle, 'edit.deleteForward')).toBe(false);
-    expect(reasonOf(handle, 'edit.joinParagraph')).toBe(
-      'The paragraph below is outside this cell; this build edits one cell at a time',
-    );
-    expect(isEnabled(handle, 'edit.joinParagraph')).toBe(false);
+    await run(handle, 'selection.setCaret', { pos: slotAt(handle, 0, 1).start });
+    await run(handle, 'edit.deleteBackward');
     expect(documentText(handle)).toBe(before);
-    expect(canUndo(handle)).toBe(false);
+    await run(handle, 'selection.setCaret', { pos: slotAt(handle, 1, 0).textEnd });
+    await run(handle, 'edit.deleteForward');
+    await run(handle, 'edit.joinParagraph');
+    expect(documentText(handle)).toBe(before);
   });
 });
 
