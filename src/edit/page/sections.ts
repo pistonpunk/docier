@@ -14,7 +14,8 @@ import { splitParagraphAt } from '../mutation.js';
 import type { EditSelection } from '../selection.js';
 import type { EditSession, ParagraphSlot } from '../session.js';
 import type { DocSection } from './section-model.js';
-import { sectionBreakOf, sectionsOf } from './section-model.js';
+import { sectionBreakOf } from '../../model/index.js';
+import { sectionsOf } from './section-model.js';
 
 export const pageAt = (
   session: EditSession,

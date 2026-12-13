@@ -1,9 +1,8 @@
 import type { DocumentModel } from '../../model/index.js';
 import {
   SectionProperties,
-  childElements,
-  findOrderedChild,
-  isWElement,
+  sectionBreakOf,
+  sectionBreaksIn,
 } from '../../model/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 
@@ -13,24 +12,9 @@ export interface DocSection {
   readonly paragraph: XmlElement | undefined;
 }
 
-export const sectionBreakOf = (paragraph: XmlElement): XmlElement | undefined => {
-  const properties = findOrderedChild(paragraph, 'pPr');
-  return properties === undefined ? undefined : findOrderedChild(properties, 'sectPr');
-};
-
-const breaksIn = (element: XmlElement, out: XmlElement[]): void => {
-  for (const child of childElements(element)) {
-    if (isWElement(child, 'p')) {
-      if (sectionBreakOf(child) !== undefined) out.push(child);
-    } else if (isWElement(child, 'sdt') || isWElement(child, 'sdtContent')) breaksIn(child, out);
-  }
-};
-
 export const sectionsOf = (model: DocumentModel): readonly DocSection[] => {
   const body = model.body().element;
-  const breaks: XmlElement[] = [];
-  breaksIn(body, breaks);
-  return [...breaks, undefined].map((paragraph, index) => ({
+  return [...sectionBreaksIn(body), undefined].map((paragraph, index) => ({
     index,
     paragraph,
     properties:

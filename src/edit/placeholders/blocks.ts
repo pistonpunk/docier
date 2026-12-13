@@ -1,4 +1,5 @@
 import type { DocRange } from '../../layout/index.js';
+import { docPos } from '../../layout/index.js';
 import { childElements, createWElement, isWElement } from '../../model/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import { indexOfChild } from '../../ooxml/xml/tree.js';
@@ -32,7 +33,7 @@ interface PlacedBlock {
   readonly kind: BlockKind;
   readonly key: string;
   readonly span: BlockSpan;
-  range: DocRange;
+  readonly range: DocRange;
 }
 
 const spanOf = (control: XmlElement): BlockSpan => {
@@ -49,39 +50,57 @@ const blockOf = (control: XmlElement): Omit<PlacedBlock, 'range'> | undefined =>
   return { control, kind: parsed.kind as BlockKind, key: parsed.key, span: spanOf(control) };
 };
 
-const placedBlocks = (session: EditSession): readonly PlacedBlock[] => {
+const holdsControl = (element: XmlElement): boolean =>
+  element.children.some(
+    (child) =>
+      child.kind === 'element' &&
+      (child.localName === 'sdt' || (child.localName !== 'r' && child.localName !== 'pPr' && holdsControl(child))),
+  );
+
+const controlsAbove = (element: XmlElement, until?: XmlElement): readonly XmlElement[] => {
+  const found: XmlElement[] = [];
+  for (let current = element.parent; current !== undefined && current !== until; current = current.parent) {
+    if (current.localName === 'sdt') found.push(current);
+  }
+  return found;
+};
+
+const findBlocks = (session: EditSession): readonly PlacedBlock[] => {
   const found = new Map<XmlElement, PlacedBlock>();
-  const reach = (element: XmlElement, range: DocRange): void => {
-    let current = element.parent;
-    while (current !== undefined) {
-      const known = found.get(current);
-      if (known !== undefined) {
-        known.range = { start: known.range.start, end: range.end };
-      } else {
-        const block = blockOf(current);
-        if (block !== undefined) found.set(current, { ...block, range });
+  const above = new Map<XmlElement | undefined, readonly XmlElement[]>();
+  const reach = (controls: readonly XmlElement[], range: DocRange): void => {
+    for (const control of controls) {
+      const known = found.get(control);
+      const block = known ?? blockOf(control);
+      if (block !== undefined) {
+        found.set(control, { ...block, range: { start: known?.range.start ?? range.start, end: range.end } });
       }
-      current = current.parent;
     }
   };
   for (const slot of session.slots()) {
-    reach(slot.element, { start: slot.start, end: slot.textEnd });
-    for (const span of runSpans(session.model, slot.element)) {
-      let current = span.element.parent;
-      while (current !== undefined && current !== slot.element) {
-        const block = blockOf(current);
-        if (block !== undefined) {
-          const start = (slot.start + span.start) as DocRange['start'];
-          const end = (slot.start + span.end) as DocRange['end'];
-          const known = found.get(current);
-          if (known === undefined) found.set(current, { ...block, range: { start, end } });
-          else known.range = { start: known.range.start, end };
-        }
-        current = current.parent;
-      }
+    const { element, start } = slot;
+    let outer = above.get(element.parent);
+    if (outer === undefined) {
+      outer = controlsAbove(element);
+      above.set(element.parent, outer);
+    }
+    reach(outer, { start, end: slot.textEnd });
+    if (!holdsControl(element)) continue;
+    for (const span of runSpans(session.model, element)) {
+      reach(controlsAbove(span.element, element), { start: docPos(start + span.start), end: docPos(start + span.end) });
     }
   }
   return [...found.values()];
+};
+
+const placed = new WeakMap<EditSession, { readonly revision: number; readonly blocks: readonly PlacedBlock[] }>();
+
+const placedBlocks = (session: EditSession): readonly PlacedBlock[] => {
+  const known = placed.get(session);
+  if (known?.revision === session.revision) return known.blocks;
+  const blocks = findBlocks(session);
+  placed.set(session, { revision: session.revision, blocks });
+  return blocks;
 };
 
 export const blocksOf = (session: EditSession, book: PlaceholderBook): readonly TemplateBlock[] =>

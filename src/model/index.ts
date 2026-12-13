@@ -70,4 +70,4 @@ export type { StoryKind, StoryNote, StoryOptions } from './story.js';
 export { BookmarkIndex, STORY_KIND_LOCAL_NAMES, Story, storyKindForPartName, storyKindForRootName } from './story.js';
 
 export type { LoadModelOptions, ModelParts, NoteReference } from './document.js';
-export { DocumentModel } from './document.js';
+export { DocumentModel, sectionBreakOf, sectionBreaksIn } from './document.js';

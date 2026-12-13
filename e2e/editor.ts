@@ -19,7 +19,10 @@ interface Demo {
     look(): never;
     textOf(range: { start: number; end: number }): string;
     load(bytes: Uint8Array): Promise<void>;
-    commands: { execute(id: string, args?: unknown): Promise<{ readonly status: string }> };
+    commands: {
+      execute(id: string, args?: unknown): Promise<{ readonly status: string }>;
+      list(): readonly { readonly id: string }[];
+    };
   };
   blank(body?: string): Uint8Array;
   pdf(): Promise<Uint8Array>;

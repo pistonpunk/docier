@@ -52,7 +52,9 @@ export const createHistory = (options: HistoryOptions = {}): History => {
   const undos: HistoryEntry[] = [];
   const redos: HistoryEntry[] = [];
   let counter = 0;
-  let saveDepth = 0;
+  let saved: HistoryEntry | 'start' | 'gone' = 'start';
+
+  const position = (): HistoryEntry | 'start' => undos[undos.length - 1] ?? 'start';
 
   const history: History = {
     push: (init) => {
@@ -86,8 +88,10 @@ export const createHistory = (options: HistoryOptions = {}): History => {
         selectionAfter: init.selectionAfter,
       };
       undos.push(entry);
-      while (undos.length > limit) undos.shift();
-      saveDepth = -1;
+      while (undos.length > limit) {
+        undos.shift();
+        if (saved === 'start') saved = 'gone';
+      }
       return entry;
     },
     undo: () => {
@@ -95,7 +99,6 @@ export const createHistory = (options: HistoryOptions = {}): History => {
       if (entry === undefined) return undefined;
       entry.undo();
       redos.push(entry);
-      saveDepth = undos.length;
       return entry;
     },
     redo: () => {
@@ -103,7 +106,6 @@ export const createHistory = (options: HistoryOptions = {}): History => {
       if (entry === undefined) return undefined;
       entry.redo();
       undos.push(entry);
-      saveDepth = undos.length;
       return entry;
     },
     canUndo: () => undos.length > 0,
@@ -118,10 +120,10 @@ export const createHistory = (options: HistoryOptions = {}): History => {
       return redos.length;
     },
     get savePoint(): boolean {
-      return undos.length === saveDepth;
+      return position() === saved;
     },
     markSavePoint: () => {
-      saveDepth = undos.length;
+      saved = position();
     },
     cancel: (coalesceKey) => {
       if (undos[undos.length - 1]?.coalesceKey !== coalesceKey) return undefined;
@@ -132,11 +134,10 @@ export const createHistory = (options: HistoryOptions = {}): History => {
     clear: () => {
       undos.length = 0;
       redos.length = 0;
-      saveDepth = 0;
+      saved = 'start';
     },
     top: () => undos[undos.length - 1],
   };
 
-  saveDepth = undos.length;
   return history;
 };

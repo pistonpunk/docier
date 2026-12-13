@@ -73,21 +73,21 @@ const relationshipIdOf = (element: XmlElement): string | undefined =>
     (attribute) => attribute.uri === R_NAMESPACE && attribute.localName === 'id',
   )?.value;
 
-const sectionElementsOf = (body: XmlElement): readonly XmlElement[] => {
-  const sections: XmlElement[] = [];
-  for (const child of childElements(body)) {
-    if (isWElement(child, 'sectPr')) {
-      sections.push(child);
-      continue;
-    }
-    if (!isWElement(child, 'p')) continue;
-    const properties = findOrderedChild(child, 'pPr');
-    if (properties === undefined) continue;
-    const section = findOrderedChild(properties, 'sectPr');
-    if (section !== undefined) sections.push(section);
-  }
-  return sections;
+export const sectionBreakOf = (paragraph: XmlElement): XmlElement | undefined => {
+  const properties = findOrderedChild(paragraph, 'pPr');
+  return properties === undefined ? undefined : findOrderedChild(properties, 'sectPr');
 };
+
+export const sectionBreaksIn = (container: XmlElement): readonly XmlElement[] =>
+  childElements(container).flatMap((child) => {
+    if (isWElement(child, 'p')) return sectionBreakOf(child) === undefined ? [] : [child];
+    return isWElement(child, 'sdt') || isWElement(child, 'sdtContent') ? sectionBreaksIn(child) : [];
+  });
+
+const sectionElementsOf = (body: XmlElement): readonly XmlElement[] =>
+  [...sectionBreaksIn(body).map(sectionBreakOf), findOrderedChild(body, 'sectPr')].filter(
+    (section) => section !== undefined,
+  );
 
 export class DocumentModel {
   readonly package: DocxPackage;

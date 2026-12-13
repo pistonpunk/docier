@@ -4,7 +4,7 @@ import { docPos, layoutDocument } from '../layout/index.js';
 import { LayoutCache } from '../layout/cache.js';
 import type { LayoutOptions } from '../layout/index.js';
 import type { XmlElement, XmlNode } from '../ooxml/xml/index.js';
-import { ShadowStore, createDeclaration, createDocument, serializeXmlNode } from '../ooxml/xml/index.js';
+import { ShadowStore, createDeclaration, createDocument, sameNode, serializeXmlNode } from '../ooxml/xml/index.js';
 import { cloneNode } from '../ooxml/xml/tree.js';
 import { bytesEqual } from '../ooxml/bytes.js';
 import type { Relationship } from '../ooxml/relationships.js';
@@ -255,22 +255,25 @@ const captureBackground = (model: DocumentModel): BackgroundSnapshot => {
   return { element: element === undefined ? undefined : cloneElement(element) };
 };
 
+const sameOptional = (left: XmlNode | undefined, right: XmlNode | undefined): boolean =>
+  left === undefined || right === undefined ? left === right : sameNode(left, right);
+
 const restoreBackground = (model: DocumentModel, snapshot: BackgroundSnapshot): boolean => {
   const root = model.body().element.parent;
   if (root === undefined) return false;
-  const before = serializeXmlNode(root);
   const live = backgroundElementOf(model);
+  if (sameOptional(live, snapshot.element)) return false;
   if (live !== undefined) {
     live.parent = undefined;
     root.children = root.children.filter((child) => child !== live);
+    model.context.forgetSubtree(live);
   }
   if (snapshot.element !== undefined) {
     const restored = cloneNode(snapshot.element) as XmlElement;
     restored.parent = root;
     root.children.unshift(restored);
   }
-  model.context.forgetSubtree(root);
-  return serializeXmlNode(root) !== before;
+  return true;
 };
 
 const restoreStyles = (
@@ -308,7 +311,7 @@ const applyNumberingChildren = (
     const key = numberingKeyOf(child);
     const current = byKey.get(key);
     byKey.delete(key);
-    if (current !== undefined && serializeXmlNode(current) === serializeXmlNode(child)) {
+    if (current !== undefined && sameNode(current, child)) {
       kept.add(current);
       next.push(current);
       continue;
@@ -332,9 +335,9 @@ const restoreNumbering = (model: DocumentModel, snapshot: NumberingSnapshot): bo
     model.adoptNumbering(snapshot.name, cloneElement(root));
     return true;
   }
-  const before = serializeXmlNode(numbering.element);
+  if (sameNode(numbering.element, root)) return false;
   applyNumberingChildren(model, numbering.element, root);
-  return serializeXmlNode(numbering.element) !== before;
+  return true;
 };
 
 const regionStoriesOf = (model: DocumentModel): readonly Story[] =>
@@ -379,9 +382,6 @@ const restoreRegionParts = (
   return changed;
 };
 
-const sameNodeAt = (left: XmlNode, right: XmlNode): boolean =>
-  left.kind === right.kind && serializeXmlNode(left) === serializeXmlNode(right);
-
 const applyRegionChildren = (model: DocumentModel, live: XmlElement, wanted: XmlElement): void => {
   const current = live.children;
   const next: XmlNode[] = [];
@@ -390,7 +390,7 @@ const applyRegionChildren = (model: DocumentModel, live: XmlElement, wanted: Xml
     const child = wanted.children[at];
     if (child === undefined) continue;
     const existing = current[at];
-    if (existing !== undefined && sameNodeAt(existing, child)) {
+    if (existing !== undefined && sameNode(existing, child)) {
       next.push(existing);
       continue;
     }
@@ -928,15 +928,11 @@ export const createEditSession = (
       markChanged();
     },
     changeBackground: (write) => {
-      const root = model.body().element.parent;
-      if (root === undefined) {
-        write();
-        return false;
-      }
-      const before = serializeXmlNode(root);
+      const before = captureBackground(model).element;
       write();
-      if (serializeXmlNode(root) === before) return false;
-      model.context.forgetSubtree(root);
+      const after = backgroundElementOf(model);
+      if (sameOptional(before, after)) return false;
+      if (after !== undefined) model.context.forgetSubtree(after);
       return true;
     },
     changeTheme: (write) => {

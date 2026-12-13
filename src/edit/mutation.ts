@@ -530,13 +530,23 @@ export const insertTabAt = (
   return true;
 };
 
+const WRAPPERS: ReadonlySet<string> = new Set(['sdtContent', 'hyperlink', 'ins', 'smartTag', 'customXml']);
+
+export const removeWithWrapper = (element: XmlElement): void => {
+  const parent = element.parent;
+  removeElement(element);
+  if (parent === undefined || !WRAPPERS.has(parent.localName) || childElements(parent).length > 0) return;
+  const outer = parent.localName === 'sdtContent' ? parent.parent : parent;
+  if (outer !== undefined) removeWithWrapper(outer);
+};
+
 const deleteFromRun = (run: XmlElement, start: number, end: number): void => {
   const total = contentLength(run);
   const from = Math.max(0, Math.min(total, start));
   const to = Math.max(from, Math.min(total, end));
   if (to <= from) return;
   if (from === 0 && to >= total) {
-    removeElement(run);
+    removeWithWrapper(run);
     return;
   }
   const tail = detachAfter(run, to);
@@ -546,7 +556,7 @@ const deleteFromRun = (run: XmlElement, start: number, end: number): void => {
     node.parent = run;
     run.children.push(node);
   }
-  if (run.children.length === 0) removeElement(run);
+  if (run.children.length === 0) removeWithWrapper(run);
 };
 
 export const deleteRangeIn = (

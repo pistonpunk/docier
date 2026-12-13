@@ -22,6 +22,7 @@ import type { EditSession, EditSnapshot, ParagraphSlot } from '../edit/session.j
 import { createEditSession } from '../edit/session.js';
 import type { RunFormatPatch } from '../edit/mutation.js';
 import { paragraphLength } from '../edit/mutation.js';
+import { objectSelectionOf } from '../edit/objects.js';
 import { keepInStory, keepOnPage, snapToUnits } from '../edit/units.js';
 import type { ParagraphIndents } from '../edit/inspect.js';
 import { indentsAt } from '../edit/inspect.js';
@@ -203,6 +204,7 @@ interface TransactionState {
   invalidation: LayoutInvalidation;
   readonly historyBefore: EditSnapshot | undefined;
   readonly selectionBefore: SelectionSnapshot;
+  readonly objectBefore: string | undefined;
   readonly commitHooks: (() => void)[];
   readonly rollbackHooks: (() => void)[];
 }
@@ -869,6 +871,12 @@ export const createEditor = (
     history.push(entry);
   };
 
+  const chosenObject = (): string | undefined =>
+    session === undefined ? undefined : objectSelectionOf(session);
+
+  const objectMoved = (active: TransactionState | undefined): boolean =>
+    active !== undefined && active.objectBefore !== chosenObject();
+
   const beginTransaction = (id: CommandId, declared: LayoutInvalidation): CommandTransaction => {
     if (declared.kind !== 'none') {
       const before = bus.bus.dispatch('docier:doc:beforechange', {
@@ -887,6 +895,7 @@ export const createEditor = (
       invalidation: declared,
       historyBefore: declared.kind === 'none' ? undefined : session?.snapshot(),
       selectionBefore: snapshotOf(selection),
+      objectBefore: chosenObject(),
       commitHooks: [],
       rollbackHooks: [],
     };
@@ -936,7 +945,7 @@ export const createEditor = (
       return typingTouched;
     },
     get selectionMoved(): boolean {
-      return pending !== undefined && !selectionEquals(pending, selection);
+      return (pending !== undefined && !selectionEquals(pending, selection)) || objectMoved(current);
     },
     commit: (transaction: CommandTransaction, info: CommitInfo): CommitResult => {
       if (joinedTransactions.has(transaction)) {
@@ -1029,7 +1038,8 @@ export const createEditor = (
           ...historyState(),
         });
       }
-      const selectionMoved = resolved !== undefined && !selectionEquals(previousSelection, resolved);
+      const selectionMoved =
+        (resolved !== undefined && !selectionEquals(previousSelection, resolved)) || objectMoved(active);
       if (selectionMoved && !typingChanged && reason !== 'input') typing = undefined;
       if (selectionMoved || typingChanged) {
         bus.bus.emit('docier:selection:change', {

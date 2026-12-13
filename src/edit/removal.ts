@@ -7,17 +7,8 @@ import { scopeOf, slotsWithin } from './scope.js';
 import type { EditSelection } from './selection.js';
 import { rangeAsDocRange } from './selection.js';
 import type { EditSession, ParagraphSlot } from './session.js';
-import { deleteRangeIn, joinParagraphInto } from './mutation.js';
+import { deleteRangeIn, joinParagraphInto, removeWithWrapper } from './mutation.js';
 import { dissolveBreak } from './page/section-model.js';
-
-const detach = (element: XmlElement): void => {
-  const parent = element.parent;
-  if (parent === undefined) return;
-  parent.children = parent.children.filter((child) => child !== element);
-  element.parent = undefined;
-  if (!isWElement(parent, 'sdtContent') || childElements(parent).length > 0) return;
-  if (parent.parent !== undefined) detach(parent.parent);
-};
 
 const ensureParagraphIn = (container: XmlElement): XmlElement => {
   const blocks = childElements(container).filter(
@@ -76,7 +67,7 @@ export const removeTable = (session: EditSession, block: CellBlock): DocPos | un
   const table = block.table.element;
   const start = slotsWithin(session, new Set([table]))[0]?.start;
   const container = table.parent;
-  detach(table);
+  removeWithWrapper(table);
   if (container !== undefined) {
     ensureParagraphIn(isWElement(container, 'sdtContent') ? containerOf(container) : container);
   }
@@ -158,10 +149,10 @@ export const unitsIn = (session: EditSession, range: DocRange): readonly Unit[] 
 const removeRows = (table: XmlElement, rows: readonly XmlElement[]): void => {
   const all = childElements(table).filter((child) => isWElement(child, 'tr'));
   if (all.every((row) => rows.includes(row))) {
-    detach(table);
+    removeWithWrapper(table);
     return;
   }
-  for (const row of rows) detach(row);
+  for (const row of rows) removeWithWrapper(row);
 };
 
 const removeAcross = (session: EditSession, range: DocRange): DocPos | undefined => {
@@ -185,7 +176,7 @@ const removeAcross = (session: EditSession, range: DocRange): DocPos | undefined
     if (unit.table !== undefined) removeRows(unit.table, unit.rows);
     else if (unit !== first && unit !== last) {
       dissolveBreak(model, unit.slot.element);
-      detach(unit.slot.element);
+      removeWithWrapper(unit.slot.element);
     }
   }
   if (head !== undefined && tail !== undefined && tail.element.parent === head.element.parent) {
