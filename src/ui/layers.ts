@@ -123,7 +123,9 @@ export const createLayers = (host: HTMLElement, refocusEditor: () => void): Laye
 
   const onScroll = (event: Event): void => {
     if (stack.some((entry) => entry.element.contains(event.target as Node))) return;
-    for (const entry of stack) if (entry.anchor instanceof Element) entry.place();
+    const loose = stack.findIndex((entry) => !(entry.anchor instanceof Element));
+    if (loose >= 0) closeFrom(loose, true);
+    for (const entry of stack) entry.place();
   };
 
   const onResize = (): void => {

@@ -1,3 +1,4 @@
+import { unitAround } from './units.js';
 import { clearObjectSelection, findObjectBox, objectSelectionOf } from './objects.js';
 import type { DocPos, DocRange } from '../layout/index.js';
 import { docPos } from '../layout/index.js';
@@ -379,10 +380,16 @@ const deleteTowards = (
   const pos = host.selection.focus;
   const slot = session.resolve(pos)?.slot;
   if (slot === undefined) return NO_CHANGE;
-  const range =
-    direction === 'backward'
-      ? { start: docPos(Math.max(edge, slot.start)), end: pos }
-      : { start: pos, end: docPos(Math.min(edge, slot.textEnd)) };
+  const back = direction === 'backward';
+  const beside = unitAround(session, pos, back ? 'before' : 'after');
+  if (beside !== undefined) {
+    return selectionAction(selectionOf(beside.start, beside.end, 'downstream'), 'set');
+  }
+  const crossed = unitAround(session, edge);
+  const stop = crossed === undefined ? edge : back ? crossed.end : crossed.start;
+  const range = back
+    ? { start: docPos(Math.max(stop, slot.start)), end: pos }
+    : { start: pos, end: docPos(Math.min(stop, slot.textEnd)) };
   if (range.end <= range.start || !session.deleteRange(range)) return NO_CHANGE;
   return rangeAction(session, range, caretSelection(range.start, 'downstream'), 'input');
 };
