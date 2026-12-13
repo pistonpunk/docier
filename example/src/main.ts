@@ -566,6 +566,6 @@ panel.add({
   source: 'example/src/main.ts',
 });
 
-(window as unknown as { docierDemo?: unknown }).docierDemo = { handle, measurer, plan };
+(window as unknown as { docierDemo?: unknown }).docierDemo = { handle, chrome, measurer, plan };
 
 await fetchInto('sample.docx', 'sample.docx');

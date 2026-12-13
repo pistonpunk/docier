@@ -246,6 +246,33 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [ ] U16 Read-only and fill-only modes hide what cannot be used
 - [ ] U17 Hover never shifts layout; popovers stay on screen
 
+### W · Dialogs and settings popups
+
+All existing dialogs are thrown away. They use raw browser selects, open with blank or "Leave unchanged"
+values, grey out the page they change, and refuse with red text. Everyday settings move to popovers and
+side controls next to the thing being edited; a dialog is used only where several values belong together.
+
+- [ ] W1 One dialog and one popover component: same header, spacing, buttons, motion, focus handling
+- [ ] W2 **seen** Every field opens with the real current value; mixed values are marked as mixed
+- [ ] W3 **seen** The page stays visible and updates live while a value changes; Cancel restores it exactly
+- [ ] W4 **seen** Never opens in a state where it cannot apply ("Place the caret inside a table")
+- [ ] W5 Own select, number, unit, colour and toggle controls; numbers step with arrows and accept "2,5 cm"
+- [ ] W6 Draggable, stays on screen, scrolls inside on small screens, one undo step per Apply
+- [ ] W7 **seen** Page setup does not exist; build it (G1 to G6)
+- [ ] W8 Paragraph: alignment, indents, spacing, line height, pagination rules, **seen** fields open blank
+- [ ] W9 Font: family, size, style, effects, colour, letter spacing, position, with a preview of the selected text
+- [ ] W10 Table: size, alignment, wrap, row, column and cell settings, with current values
+- [ ] W11 Borders and shading: click edges on a small picture of the cells, not a list of words
+- [ ] W12 Image: size, crop to frame, alignment, wrap, alt text
+- [ ] W13 **check** Link and symbol: did not open in the audit; rebuild as small popovers
+- [ ] W14 List: bullet, number format, level indents, start value
+- [ ] W15 Header and footer options: first page, odd and even, distance, page number format
+- [ ] W16 Style: name, based on, next style, font and paragraph settings
+- [ ] W17 Placeholder: name, format, sample, required, fallback text
+- [ ] W18 Colour popup: fewer, better organised swatches, recent colours, hex, works from the keyboard
+- [ ] W19 **seen** Word count with OK and Cancel is replaced by a status bar popover
+- [ ] W20 HR Portal dialogs around templates (create, upload, versions, generate, preview) match these rules
+
 ### D · Documents: open, save, export
 
 - [ ] D1 Everything above saves to `.docx` and reopens identically in docier
@@ -287,7 +314,7 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 2. **Structure:** L, B, M, V.
 3. **Pages:** G, H.
 4. **Placeholders:** K.
-5. **Interface:** U, F, built on the finished behaviour. A first working toolbar lands with step 1.
+5. **Interface:** U, F, W, built on the finished behaviour. A first working toolbar lands with step 1.
 6. **HR Portal:** A, then R, D and the release.
 
 Each step ends with the browser suite green, a commit, and this file updated.
@@ -316,3 +343,4 @@ page count) and on the saved `.docx`.
 ## 7. Log
 
 - 2026-12-13 Audit done in the browser and in the source. Plan written.
+- 2026-12-13 Every existing dialog opened and judged; section W added.
