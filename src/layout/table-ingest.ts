@@ -11,10 +11,12 @@ import type {
   TableCell,
   TableRow,
 } from '../model/index.js';
+import { tableStyleContextOf } from '../model/index.js';
 import type { BorderSet, CellMergeRole, CellVerticalAlignment, DocPos, LayoutDiagnostic, Shading } from './types.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
 import { docPos } from './types.js';
 import type { NumberingCounters } from './numbering.js';
+import type { CellShell } from './cache.js';
 import type { IngestedBlock, IngestedParagraph, IngestOptions } from './ingest.js';
 import { MAX_DOC_POS, ingestParagraph } from './ingest.js';
 import type { TableBorderDeclarations } from './table-borders.js';
@@ -125,6 +127,7 @@ export interface IngestState {
   readonly flags: IngestFlags;
   readonly textBoxes: Map<string, XmlElement>;
   cursor: number;
+  context: string;
 }
 
 const horizontalAnchorOf = (raw: string | undefined): 'page' | 'margin' =>
@@ -258,25 +261,22 @@ const mergeRoleOf = (cell: TableCell): CellMergeRole => {
   return 'none';
 };
 
-const ingestCell = (
+const marginKey = (margins: CellMarginSet): string =>
+  `${margins.top},${margins.left},${margins.right},${margins.bottom}`;
+
+const cellShellOf = (
   state: IngestState,
   cell: TableCell,
-  gridStart: number,
   tableMargins: CellMarginSet,
-  depth: number,
-): IngestedCell => {
+): CellShell => {
   const properties = cell.properties;
   const resolved = state.model.resolveCellProperties(cell);
-  const start = docPos(state.cursor);
-  const merge = mergeRoleOf(cell);
   const width = widthOfResolved(resolved, 'tcW');
   const keepWidth = width.rule !== 'auto' && (width.twips !== undefined || width.percentFiftieths !== undefined);
-  const blocks = merge === 'continue' ? [] : ingestBlockList(state, cell.blocks(), depth);
   const verticalAlign = resolved.properties.value('vAlign');
   return {
-    gridStart,
     gridSpan: cell.gridSpan,
-    merge,
+    merge: mergeRoleOf(cell),
     width: keepWidth ? width : undefined,
     margins: marginsOfResolved(resolved, 'tcMar', tableMargins),
     verticalAlign: verticalAlign === 'center' || verticalAlign === 'bottom' ? verticalAlign : 'top',
@@ -284,6 +284,44 @@ const ingestCell = (
     borders: cellBordersOf(resolved),
     textDirection: properties.textDirection,
     hideMark: properties.hideMark === true,
+  };
+};
+
+const tableContextOf = (element: XmlElement): string => {
+  const context = tableStyleContextOf(element);
+  return context === undefined ? 'cell' : `${context.styleId}|${context.conditions.join(',')}`;
+};
+
+const ingestCell = (
+  state: IngestState,
+  cell: TableCell,
+  gridStart: number,
+  tableMargins: CellMarginSet,
+  depth: number,
+): IngestedCell => {
+  const cache = state.options.cache;
+  const context = tableContextOf(cell.element);
+  let shell: CellShell;
+  if (cache === undefined) {
+    shell = cellShellOf(state, cell, tableMargins);
+  } else {
+    const key = `${cache.shadows.idOf(cell.properties.element)}|${context}|${marginKey(tableMargins)}`;
+    const known = cache.cells.get(cell.element);
+    if (known !== undefined && known.key === key) {
+      shell = known.shell;
+    } else {
+      shell = cellShellOf(state, cell, tableMargins);
+      cache.cells.set(cell.element, { key, shell });
+    }
+  }
+  const start = docPos(state.cursor);
+  const outer = state.context;
+  state.context = context;
+  const blocks = shell.merge === 'continue' ? [] : ingestBlockList(state, cell.blocks(), depth);
+  state.context = outer;
+  return {
+    ...shell,
+    gridStart,
     blocks,
     docStart: start,
     docEnd: docPos(state.cursor),
@@ -421,6 +459,7 @@ export const ingestBlockList = (
         docPos(state.cursor),
         state.options,
         state.counters,
+        state.context,
       );
       if (result.next > MAX_DOC_POS) {
         state.diagnostics.push({
@@ -432,16 +471,17 @@ export const ingestBlockList = (
         break;
       }
       state.cursor = result.next;
+      const source = result.ingested;
       state.paragraphs.push(result.paragraph);
       for (const diagnostic of result.diagnostics) state.diagnostics.push(diagnostic);
-      state.flags.themeFonts = state.flags.themeFonts || result.hasThemeFont;
-      state.flags.fields = state.flags.fields || result.hasFields;
-      state.flags.notes = state.flags.notes || result.hasNotes;
-      state.flags.drawings = state.flags.drawings || result.hasDrawings;
-      state.flags.unresolvedDrawings = state.flags.unresolvedDrawings || result.hasUnresolvedDrawings;
-      state.flags.shapeDrawings = state.flags.shapeDrawings || result.hasShapeDrawings;
-      state.flags.textBoxes = state.flags.textBoxes || result.hasTextBoxes;
-      for (const [id, element] of result.textBoxes) state.textBoxes.set(id, element);
+      state.flags.themeFonts = state.flags.themeFonts || source.hasThemeFont;
+      state.flags.fields = state.flags.fields || source.hasFields;
+      state.flags.notes = state.flags.notes || source.hasNotes;
+      state.flags.drawings = state.flags.drawings || source.hasDrawings;
+      state.flags.unresolvedDrawings = state.flags.unresolvedDrawings || source.hasUnresolvedDrawings;
+      state.flags.shapeDrawings = state.flags.shapeDrawings || source.hasShapeDrawings;
+      state.flags.textBoxes = state.flags.textBoxes || source.hasTextBoxes;
+      for (const [id, element] of source.textBoxes) state.textBoxes.set(id, element);
       out.push({ kind: 'paragraph', paragraph: result.paragraph });
       continue;
     }

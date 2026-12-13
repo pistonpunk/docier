@@ -17,31 +17,29 @@ import {
   sectionOfBlock,
   withContentBoxes,
 } from './sections.js';
-import { FontResolver } from './fonts.js';
-import { PaintRegistry } from './paint.js';
+import { LayoutCache } from './cache.js';
 import type { ThemeResolution } from './format.js';
 import { DEFAULT_FONT_SIZE, fallbackRunFormat, runFormatOf } from './format.js';
-import type { IntrinsicWidths, PreparedParagraph } from './paragraph-blocks.js';
-import { buildParagraphBlock, intrinsicWidths, prepareParagraphs } from './paragraph-blocks.js';
+import type { ParagraphWidths, PreparedParagraph } from './paragraph-blocks.js';
+import { buildParagraphBlock, prepareParagraphs, widthsOfPrepared } from './paragraph-blocks.js';
 import type { SideBand } from './assembly.js';
 import type { PreparedTable, TablePrepareRequest } from './table-prepare.js';
 import { prepareTables } from './table-prepare.js';
 import type { FlowBlock, PageState, PaginateBlock, PaginationResult } from './paginate.js';
 import { flowParagraphBlock, flowTableBlock, paginateFlow } from './paginate.js';
 import type { PageHeaderFooter } from './finalize.js';
-import { STRONG_LTR, STRONG_RTL, finalize } from './finalize.js';
-import type { AtomPlacement, BorderSet, FootnoteAreaFragment } from './types.js';
+import { STRONG_LTR, STRONG_RTL, finalize, lineCountOf, movedFragment } from './finalize.js';
+import type { BorderSet, FootnoteAreaFragment, ObjectPlacement } from './types.js';
 import type {
   BlockFragment,
   HeaderFooterFragment,
   HeaderFooterVariant,
   LayoutDiagnostic,
   LayoutResult,
-  LineFragment,
   Rect,
 } from './types.js';
 import type { HeaderFooterSlot, RegionLayout } from './header-footer.js';
-import { HEADER_FOOTER_VARIANTS, layoutRegion, resolveHeaderFooterPlan, storyLayoutOf } from './header-footer.js';
+import { HEADER_FOOTER_VARIANTS, layoutCachedRegion, layoutRegion, resolveHeaderFooterPlan, storyLayoutOf } from './header-footer.js';
 import type { PageFieldValues } from './fields.js';
 import { maxMp, minMp } from '../units/index.js';
 import { SectionProperties } from '../model/index.js';
@@ -73,26 +71,20 @@ const placeBlocks = (
   blocks: readonly BlockFragment[],
   dy: Mp,
   lineId: number,
+  idBase: number,
+  page: number,
 ): { readonly blocks: readonly BlockFragment[]; readonly nextLineId: number } => {
   let next = lineId;
-  const placed = blocks.map((block): BlockFragment => ({
-    ...block,
-    box: rectOf(block.box.x, mp(block.box.y + dy), block.box.width, block.box.height),
-    lines: block.lines.map((line): LineFragment => {
-      const id = next;
-      next -= 1;
-      return {
-        ...line,
-        id,
-        box: rectOf(line.box.x, mp(line.box.y + dy), line.box.width, line.box.height),
-        baselineY: mp(line.baselineY + dy),
-        caretStops: line.caretStops.map((stop) => ({
-          ...stop,
-          baselineY: mp(stop.baselineY + dy),
-        })),
-      };
-    }),
-  }));
+  const placed = blocks.map((block): BlockFragment => {
+    const moved = movedFragment(block, {
+      dy,
+      id: block.cell === undefined ? block.id + idBase : block.id,
+      page,
+      lineId: next,
+    });
+    next -= lineCountOf(block);
+    return moved;
+  });
   return { blocks: placed, nextLineId: next };
 };
 
@@ -171,11 +163,20 @@ const contentBoxOf = (section: Section | undefined): { x: Mp; width: Mp } => {
   return { x: column?.x ?? mp(0), width: column?.width ?? mp(0) };
 };
 
+let fallbackMeasurer: TextMeasurer | undefined;
+
+const sharedMeasurer = (): TextMeasurer => {
+  fallbackMeasurer ??= createDeterministicMeasurer();
+  return fallbackMeasurer;
+};
+
 export const layoutDocument = (
   model: DocumentModel,
   options: LayoutOptions = {},
+  persistent?: LayoutCache,
 ): LayoutResult => {
-  const measurer = options.measurer ?? createDeterministicMeasurer();
+  const cache = persistent ?? new LayoutCache();
+  const measurer = options.measurer ?? sharedMeasurer();
   const defaultFontFamily = options.defaultFontFamily ?? measurer.fallbackFamily;
   // the grid's character pitch is measured against the normal style's size
   const normalSize = normalSizeOf(model, defaultFontFamily, themeResolutionOf(model));
@@ -183,23 +184,31 @@ export const layoutDocument = (
   const defaultTabStopMp: Mp = twipToMp(defaultTabStop);
   const diagnostics: LayoutDiagnostic[] = [];
 
+  const showMarks = options.showMarks ?? false;
+  const fonts = cache.begin(model, {
+    measurer,
+    defaultFontFamily,
+    defaultTabStop: defaultTabStopMp,
+    marks: showMarks,
+  });
+  const paint = cache.paint;
+  fonts.begin();
+
   const theme = themeResolutionOf(model);
   const ingested = ingest(model, {
     defaultFontFamily,
     defaultTabStop: defaultTabStopMp,
     theme,
+    cache,
   });
   const sections: readonly Section[] = flowSections(
     buildSections(ingested, diagnostics),
     options.flowWidth,
   );
-  const fonts = new FontResolver(measurer, diagnostics);
-  const paint = new PaintRegistry();
   const hash = ingested.hash;
   hash.field(measurer.id);
   hash.field(defaultFontFamily);
   hash.field(defaultTabStop);
-  const showMarks = options.showMarks ?? false;
   hash.field(options.widowControl ?? true);
   hash.field(showMarks);
   const evenAndOddHeaders =
@@ -226,19 +235,19 @@ export const layoutDocument = (
     fonts,
     paint,
     hash,
+    cache,
   });
   const defaultLineBox = fonts.face(
     fallbackRunFormat(defaultFontFamily),
     autoSpacing(SINGLE_LINE_MULTIPLE),
   ).lineBox;
 
-  const paragraphWidths = new Map<number, IntrinsicWidths>();
-  for (const entry of prepared) {
-    paragraphWidths.set(
-      entry.paragraph.index,
-      intrinsicWidths([...entry.numberPrefix, ...entry.measured]),
-    );
-  }
+  const paragraphWidths: ParagraphWidths = {
+    get: (index) => {
+      const entry = prepared[index];
+      return entry === undefined ? undefined : widthsOfPrepared(entry);
+    },
+  };
 
   const paragraphBlocks: (PaginateBlock | undefined)[] = [];
   for (const block of ingested.blocks) {
@@ -361,7 +370,7 @@ export const layoutDocument = (
 
   const regionCache = new Map<string, HeaderFooterFragment>();
   const regionTextBoxes = new Map<string, XmlElement>();
-  const regionAtoms: AtomPlacement[] = [];
+  const regionLayouts = new Set<RegionLayout>();
   let regionLineId = -1;
 
   const regionOf = (
@@ -375,35 +384,42 @@ export const layoutDocument = (
     const key = `${slot.story.id}|${section.index}|${variant}|${page}|${values.pages}|${values.sectionPages}`;
     const cached = regionCache.get(key);
     if (cached !== undefined) return cached;
-    const layout = layoutRegion({
-      model,
-      story: slot.story,
-      page,
-      values,
-      x: section.contentBox.x,
-      width: section.contentBox.width,
-      blockIdBase: blockIdBase(slot.story.id, slot.story.paragraphCount),
-      lineIdBase: 0,
-      measurer,
-      fonts,
-      paint,
-      hash,
-      defaultFontFamily,
-      defaultTabStop: defaultTabStopMp,
-      diagnostics,
-      marks: showMarks,
-    });
+    const layout = layoutCachedRegion(
+      {
+        model,
+        story: slot.story,
+        page,
+        values,
+        x: section.contentBox.x,
+        width: section.contentBox.width,
+        blockIdBase: 0,
+        lineIdBase: 0,
+        measurer,
+        fonts,
+        paint,
+        hash,
+        defaultFontFamily,
+        defaultTabStop: defaultTabStopMp,
+        diagnostics,
+        marks: showMarks,
+      },
+      cache,
+    );
     for (const [objectId, element] of layout.textBoxes) {
       if (!regionTextBoxes.has(objectId)) regionTextBoxes.set(objectId, element);
     }
-    for (const block of layout.blocks) {
-      for (const line of block.lines) regionAtoms.push(...line.atoms);
-    }
+    regionLayouts.add(layout);
     const distance = slot.kind === 'header' ? section.headerDistance : section.footerDistance;
     const y = slot.kind === 'header'
       ? distance
       : mp(section.page.y + section.page.height - distance - layout.height);
-    const placed = placeBlocks(layout.blocks, y, regionLineId);
+    const placed = placeBlocks(
+      layout.blocks,
+      y,
+      regionLineId,
+      blockIdBase(slot.story.id, slot.story.paragraphCount),
+      page,
+    );
     regionLineId = placed.nextLineId;
     const fragment: HeaderFooterFragment = {
       kind: slot.kind,
@@ -422,7 +438,7 @@ export const layoutDocument = (
   const notesStory = model.stories().find((story) => story.kind === 'footnote');
   const noteIdsPerPage = (paginated: PaginationResult): ReadonlyMap<number, readonly number[]> => {
     const out = new Map<number, number[]>();
-    if (notesStory === undefined) return out;
+    if (notesStory === undefined || !prepared.some((entry) => entry.noted)) return out;
     const seen = new Set<string>();
     for (const piece of paginated.pieces) {
       const block = paragraphBlocks[piece.block];
@@ -489,6 +505,7 @@ export const layoutDocument = (
           defaultTabStop: defaultTabStopMp,
           diagnostics,
           marks: showMarks,
+          cache,
         });
         laid.push(one);
         stacked += one.height;
@@ -502,7 +519,7 @@ export const layoutDocument = (
       const blocks: BlockFragment[] = [];
       let y = FOOTNOTE_SEPARATOR_MP;
       for (const one of laid) {
-        const placed = placeBlocks(one.blocks, mp(top + y), lineIdBase);
+        const placed = placeBlocks(one.blocks, mp(top + y), lineIdBase, 0, page.index);
         lineIdBase = placed.nextLineId;
         for (const entry of placed.blocks) blocks.push(entry);
         y += one.height;
@@ -623,10 +640,11 @@ export const layoutDocument = (
       readonly side: 'left' | 'right';
       readonly extent: Mp;
     }[] = [];
-    const pageState = (index: number): PageState | undefined =>
-      paginated.pages.find((candidate) => candidate.index === index);
+    const statesByIndex = new Map(paginated.pages.map((page) => [page.index, page] as const));
+    const pageState = (index: number): PageState | undefined => statesByIndex.get(index);
 
     for (const piece of paginated.pieces) {
+      if (prepared[piece.block]?.floats !== true) continue;
       const block = paragraphBlocks[piece.block];
       if (block === undefined) continue;
       const state = pageState(piece.page);
@@ -847,14 +865,34 @@ export const layoutDocument = (
   }
 
   const objectText = new Map<string, readonly BlockFragment[]>();
-  const objectAtoms = [...prepared.flatMap((entry) => entry.atoms), ...regionAtoms];
   const everyTextBox = new Map<string, XmlElement>(ingested.textBoxes);
   for (const [objectId, element] of regionTextBoxes) {
     if (!everyTextBox.has(objectId)) everyTextBox.set(objectId, element);
   }
+  const objectsById = new Map<string, ObjectPlacement>();
+  if (everyTextBox.size > 0) {
+    for (const entry of prepared) {
+      for (const atom of entry.atoms) {
+        if (atom.object !== undefined && !objectsById.has(atom.object.objectId)) {
+          objectsById.set(atom.object.objectId, atom.object);
+        }
+      }
+    }
+    for (const layout of regionLayouts) {
+      for (const block of layout.blocks) {
+        for (const line of block.lines) {
+          for (const atom of line.atoms) {
+            if (atom.object !== undefined && !objectsById.has(atom.object.objectId)) {
+              objectsById.set(atom.object.objectId, atom.object);
+            }
+          }
+        }
+      }
+    }
+  }
   let objectLineId = -1;
   for (const [objectId, element] of everyTextBox) {
-    const object = objectAtoms.find((atom) => atom.object?.objectId === objectId)?.object;
+    const object = objectsById.get(objectId);
     if (object === undefined) continue;
     {
       const story = new Story({
@@ -881,8 +919,9 @@ export const layoutDocument = (
         defaultTabStop: defaultTabStopMp,
         diagnostics,
         marks: showMarks,
+        cache,
       });
-      const placed = placeBlocks(laid.blocks, mp(0), objectLineId);
+      const placed = placeBlocks(laid.blocks, mp(0), objectLineId, 0, 0);
       objectLineId = placed.nextLineId;
       objectText.set(objectId, placed.blocks);
     }
@@ -906,6 +945,9 @@ export const layoutDocument = (
     });
   }
 
+  for (const note of fonts.reports()) diagnostics.push(note);
+  cache.finish();
+
   return finalize({
     blocks: paragraphBlocks,
     rows: paginated.rows,
@@ -914,7 +956,7 @@ export const layoutDocument = (
     pages: paginated.pages,
     objectText,
     flowWidth: options.flowWidth,
-    paint: paint.list(),
+    paint: [...paint.list()],
     diagnostics: dedupe(diagnostics),
     hash: hash.digest(),
     storyId: options.storyId ?? model.body().id,

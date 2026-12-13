@@ -36,8 +36,9 @@ import { NumberingCounters, defaultLevelText, numberTextOf } from './numbering.j
 import { objectPlacementOf, textBoxElementOf } from './objects.js';
 import { borderSetOf, shadingOf } from './table-borders.js';
 import { Hasher } from './hash.js';
-import type { PageFieldValues } from './fields.js';
-import { fieldSubstitutions } from './fields.js';
+import type { PageFieldType, PageFieldValues } from './fields.js';
+import { fieldSubstitutions, pageFieldText, pageFieldTypeOf } from './fields.js';
+import type { LayoutCache } from './cache.js';
 import type { DocPos, ForcedBreak, LayoutDiagnostic, ObjectPlacement } from './types.js';
 import { docPos } from './types.js';
 import type { IngestState, IngestedTable } from './table-ingest.js';
@@ -86,6 +87,7 @@ export interface IngestedParagraph {
   readonly docEnd: DocPos;
   readonly endsSection: boolean;
   readonly sectionPropertiesElement: XmlElement | undefined;
+  readonly source: ParagraphIngest | undefined;
 }
 
 export type IngestedBlock =
@@ -115,6 +117,7 @@ export interface IngestOptions {
   readonly pageFields?: PageFieldValues;
   readonly theme?: ThemeResolution | undefined;
   readonly hash?: Hasher;
+  readonly cache?: LayoutCache | undefined;
 }
 
 const MARK_POSITION = 1;
@@ -245,9 +248,20 @@ const itemFromContent = (
   return undefined;
 };
 
-interface ParagraphIngest {
+export interface NumberingPlan {
+  readonly numId: number;
+  readonly ilvl: number;
+  readonly levelText: string;
+  readonly format: RunFormat;
+  readonly suffix: LevelSuffix;
+  readonly justification: LevelJustification;
+}
+
+export interface ParagraphIngest {
   readonly paragraph: IngestedParagraph;
-  readonly next: number;
+  readonly length: number;
+  readonly numbering: NumberingPlan | undefined;
+  readonly fieldTypes: readonly PageFieldType[];
   readonly hasThemeFont: boolean;
   readonly hasFields: boolean;
   readonly hasNotes: boolean;
@@ -321,68 +335,112 @@ export const paragraphDecorationOf = (
 };
 
 interface ResolvedNumbering {
-  readonly numbering: IngestedNumbering | undefined;
+  readonly plan: NumberingPlan | undefined;
   readonly diagnostics: readonly LayoutDiagnostic[];
 }
 
-const resolveNumbering = (
+const planNumbering = (
   model: DocumentModel,
   paragraph: Paragraph,
-  start: DocPos,
   options: IngestOptions,
-  counters: NumberingCounters,
 ): ResolvedNumbering => {
   const declared = model.resolveParagraphProperties(paragraph).numberingId;
-  if (declared === undefined || declared === 0) return { numbering: undefined, diagnostics: [] };
+  if (declared === undefined || declared === 0) return { plan: undefined, diagnostics: [] };
   const context = model.numberingFor(paragraph.properties.element);
   if (context === undefined) {
     return {
-      numbering: undefined,
+      plan: undefined,
       diagnostics: [
         {
           code: 'numberingTextNotLaidOut',
           severity: 'warning',
           message: `w:numId ${declared} does not resolve to a numbering level, so no number was laid out`,
-          docPos: start,
+          docPos: docPos(0),
         },
       ],
     };
   }
   const { numId, ilvl, level } = context;
+  return {
+    plan: {
+      numId,
+      ilvl,
+      levelText: level.levelText ?? defaultLevelText(ilvl),
+      format: runFormatOf(
+        model.resolveNumberingRunProperties(paragraph, context),
+        options.defaultFontFamily,
+        options.theme,
+      ),
+      suffix: level.suff,
+      justification: level.lvlJc ?? 'left',
+    },
+    diagnostics: [],
+  };
+};
+
+interface AdvancedNumbering {
+  readonly numbering: IngestedNumbering;
+  readonly unsupported: readonly string[];
+}
+
+const advanceNumbering = (
+  model: DocumentModel,
+  plan: NumberingPlan,
+  counters: NumberingCounters,
+): AdvancedNumbering => {
+  const { numId, ilvl } = plan;
   const numbering = model.numbering;
   const levelOf = (at: number) => numbering?.levelFor(numId, at);
   const startOf = (at: number) => numbering?.startFor(numId, at) ?? 1;
   const values = counters.advance(numId, ilvl, { levelOf, startOf });
   const text = numberTextOf({
-    levelText: level.levelText ?? defaultLevelText(ilvl),
+    levelText: plan.levelText,
     formatOf: (at) => levelOf(at)?.numFormat,
     startOf,
     values: values.values,
   });
-  const diagnostics: LayoutDiagnostic[] = [];
-  if (text.unsupported.length > 0) {
-    diagnostics.push({
-      code: 'numberingFormatNotLaidOut',
-      severity: 'warning',
-      message: `number format "${text.unsupported.join('", "')}" is not produced by this slice; the counter was written in decimal`,
-      docPos: start,
-    });
-  }
-  const format = runFormatOf(
-    model.resolveNumberingRunProperties(paragraph, context),
-    options.defaultFontFamily,
-    options.theme,
-  );
   return {
     numbering: {
       text: text.text,
-      format,
-      suffix: level.suff,
-      justification: level.lvlJc ?? 'left',
+      format: plan.format,
+      suffix: plan.suffix,
+      justification: plan.justification,
     },
-    diagnostics,
+    unsupported: text.unsupported,
   };
 };
+
+const pageFieldTypesOf = (paragraph: Paragraph): readonly PageFieldType[] => {
+  const out: PageFieldType[] = [];
+  const add = (type: string | undefined): void => {
+    const known = pageFieldTypeOf(type);
+    if (known !== undefined && !out.includes(known)) out.push(known);
+  };
+  for (const field of paragraph.fields()) add(field.type);
+  for (const field of paragraph.simpleFields()) add(field.type);
+  return out;
+};
+
+export const fieldTypesOfStory = (story: Story): readonly PageFieldType[] => {
+  const out: PageFieldType[] = [];
+  for (const paragraph of story.paragraphs()) {
+    for (const type of pageFieldTypesOf(paragraph)) if (!out.includes(type)) out.push(type);
+  }
+  return out;
+};
+
+const fieldKeyOf = (types: readonly PageFieldType[], values: PageFieldValues | undefined): string => {
+  if (types.length === 0) return '';
+  if (values === undefined) return 'none';
+  return types.map((type) => `${type}=${pageFieldText(type, values)}`).join(',');
+};
+
+export interface PlacedParagraph {
+  readonly paragraph: IngestedParagraph;
+  readonly ingested: ParagraphIngest;
+  readonly next: number;
+  readonly diagnostics: readonly LayoutDiagnostic[];
+}
 
 export const ingestParagraph = (
   model: DocumentModel,
@@ -391,7 +449,72 @@ export const ingestParagraph = (
   start: DocPos,
   options: IngestOptions,
   counters: NumberingCounters,
+  context = '',
+): PlacedParagraph => {
+  const cache = options.cache;
+  const element = paragraph.element;
+  let ingested: ParagraphIngest | undefined;
+  if (cache === undefined) {
+    ingested = ingestContent(model, paragraph, options);
+  } else {
+    const shadow = cache.shadows.of(element).id;
+    const known = cache.ingests.get(element);
+    if (
+      known !== undefined &&
+      known.view === paragraph &&
+      known.shadow === shadow &&
+      known.context === context &&
+      known.fields === fieldKeyOf(known.ingested.fieldTypes, options.pageFields)
+    ) {
+      ingested = known.ingested;
+    } else {
+      ingested = ingestContent(model, paragraph, options);
+      cache.ingests.set(element, {
+        view: paragraph,
+        shadow,
+        context,
+        fields: fieldKeyOf(ingested.fieldTypes, options.pageFields),
+        ingested,
+      });
+    }
+  }
+  const advanced =
+    ingested.numbering === undefined
+      ? undefined
+      : advanceNumbering(model, ingested.numbering, counters);
+  const base = start as number;
+  const diagnostics: LayoutDiagnostic[] = ingested.diagnostics.map((entry) =>
+    entry.docPos === undefined ? entry : { ...entry, docPos: docPos((entry.docPos as number) + base) },
+  );
+  if (advanced !== undefined && advanced.unsupported.length > 0) {
+    diagnostics.push({
+      code: 'numberingFormatNotLaidOut',
+      severity: 'warning',
+      message: `number format "${advanced.unsupported.join('", "')}" is not produced by this slice; the counter was written in decimal`,
+      docPos: start,
+    });
+  }
+  return {
+    paragraph: {
+      ...ingested.paragraph,
+      index,
+      numbering: advanced?.numbering,
+      docStart: start,
+      docEnd: docPos(base + ingested.length),
+      source: ingested,
+    },
+    ingested,
+    next: base + ingested.length,
+    diagnostics,
+  };
+};
+
+const ingestContent = (
+  model: DocumentModel,
+  paragraph: Paragraph,
+  options: IngestOptions,
 ): ParagraphIngest => {
+  const start = docPos(0);
   const resolvedParagraph = model.resolveParagraphProperties(paragraph);
   const markResolved = model.resolveRunProperties(paragraph, paragraph.markProperties.element);
   const markFormat = runFormatOf(markResolved, options.defaultFontFamily, options.theme);
@@ -518,22 +641,25 @@ export const ingestParagraph = (
     });
   }
 
-  const numbering = resolveNumbering(model, paragraph, start, options, counters);
+  const numbering = planNumbering(model, paragraph, options);
   for (const diagnostic of numbering.diagnostics) diagnostics.push(diagnostic);
   return {
     paragraph: {
-      index,
+      index: 0,
       format,
       paragraphGroup: resolvedParagraph.describe('contextualSpacing') ?? 'none',
       markFormat,
       runs,
-      numbering: numbering.numbering,
+      numbering: undefined,
       docStart: start,
       docEnd: docPos(cursor + MARK_POSITION),
       endsSection: paragraph.hasSectionBreak,
       sectionPropertiesElement: paragraph.sectionPropertiesElement,
+      source: undefined,
     },
-    next: cursor + MARK_POSITION,
+    length: cursor + MARK_POSITION,
+    numbering: numbering.plan,
+    fieldTypes: pageFieldTypesOf(paragraph),
     hasThemeFont: hasThemeFontSeen,
     hasFields: paragraph.fields().length > 0,
     hasNotes,
@@ -574,6 +700,7 @@ export const ingestStory = (
       textBoxes: false,
     },
     cursor: 0,
+    context: '',
   };
   const blocks = ingestBlockList(state, story.blocks(), 0);
 

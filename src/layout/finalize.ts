@@ -36,7 +36,7 @@ import type {
   StoryLayout,
 } from './types.js';
 import { LAYOUT_RESULT_VERSION, docPos } from './types.js';
-import { deepFreeze } from './freeze.js';
+import { deepFreeze, deferKeys } from './freeze.js';
 import { emptyBorderSet } from './table-borders.js';
 
 const EMPTY_PAGE_BORDERS = emptyBorderSet();
@@ -74,6 +74,7 @@ export interface FinalizeInput {
 const atomsOf = (
   placed: readonly PlacedAtom[],
   shift: Mp,
+  base: number,
 ): readonly AtomPlacement[] =>
   placed.map((item) => {
     const atom = item.measured.atom;
@@ -86,7 +87,10 @@ const atomsOf = (
       size: atom.face.size,
       object: atom.object,
       text: atom.text,
-      source: atom.source,
+      source: {
+        start: docPos((atom.source.start as number) + base),
+        end: docPos((atom.source.end as number) + base),
+      },
       level: atom.level,
     };
     // only a mirrored line resolves a direction, so the field is absent rather
@@ -94,9 +98,9 @@ const atomsOf = (
     return item.rightToLeft === undefined ? placed : { ...placed, rightToLeft: item.rightToLeft };
   });
 
-const lineEndOf = (line: LaidLine, fallback: DocPos): DocPos => {
+const lineEndOf = (line: LaidLine, fallback: DocPos, base: number): DocPos => {
   const last = line.placed[line.placed.length - 1];
-  return last === undefined ? fallback : last.measured.atom.source.end;
+  return last === undefined ? fallback : docPos((last.measured.atom.source.end as number) + base);
 };
 
 const cellKey = (table: number, row: number, column: number): string => `${table}:${row}:${column}`;
@@ -147,213 +151,335 @@ export interface BlockFragmentRequest {
   readonly marks: boolean;
 }
 
-export interface BlockFragmentResult {
-  readonly fragment: BlockFragment;
-  readonly refs: readonly LineRef[];
-  readonly caretStops: readonly CaretStop[];
-  readonly nextLineId: number;
+export interface FragmentOrigin {
+  readonly lines: readonly LaidLine[];
+  readonly lineStart: number;
+  readonly lineEnd: number;
+  readonly shift: Mp;
+  readonly decoration: object;
+  readonly base: BlockFragment | undefined;
 }
 
-export const blockFragmentOf = (request: BlockFragmentRequest): BlockFragmentResult => {
-  const block = request.block;
-  const refs: LineRef[] = [];
-  const caretStops: CaretStop[] = [];
-  const lineFragments: LineFragment[] = [];
-  let lineId = request.lineIdStart;
-  let y = request.boxTop;
-  const shift = mp(request.x - block.originX);
-  const mirrored = block.format.direction === 'rtl';
+const origins = new WeakMap<BlockFragment, FragmentOrigin>();
+const lineRefs = new WeakMap<BlockFragment, () => readonly LineRef[]>();
 
-  // a right to left line runs its characters from the right, so the placed atoms
-  // are turned around once and everything downstream reads the turned list
-  const placedOf = (line: LaidLine): readonly PlacedAtom[] => {
-    if (!mirrored) return line.placed;
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
+export const originOfFragment = (fragment: BlockFragment): FragmentOrigin | undefined =>
+  origins.get(fragment);
+
+const LINE_KEYS: ReadonlySet<string> = new Set(['lines']);
+
+const topAndBottomAnchors = new WeakMap<readonly LaidLine[], boolean>();
+
+const hasTopAndBottom = (lines: readonly LaidLine[]): boolean => {
+  const known = topAndBottomAnchors.get(lines);
+  if (known !== undefined) return known;
+  const found = lines.some((line) =>
+    line.placed.some((item) => {
+      const anchor = item.measured.atom.object?.anchor;
+      return anchor !== undefined && anchor.wrap === 'topAndBottom' && anchor.vertical === 'paragraph';
+    }),
+  );
+  topAndBottomAnchors.set(lines, found);
+  return found;
+};
+
+const bandsOf = (request: BlockFragmentRequest): readonly Rect[] => {
+  const lines = request.block.lines;
+  if (!hasTopAndBottom(lines)) return [];
+  const bands: Rect[] = [];
+  for (const line of lines) {
     for (const item of line.placed) {
-      min = Math.min(min, item.x as number);
-      max = Math.max(max, (item.x as number) + (item.width as number));
+      const object = item.measured.atom.object;
+      const anchor = object?.anchor;
+      if (object === undefined || anchor === undefined || anchor.wrap !== 'topAndBottom') continue;
+      if (anchor.vertical !== 'paragraph') continue;
+      bands.push({
+        x: request.x,
+        y: mp(request.boxTop + anchor.y),
+        width: request.width,
+        height: object.height,
+      });
     }
-    if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return line.placed;
-    const left = mp(min);
-    const right = mp(max);
+  }
+  return bands;
+};
 
-    // the runs of a right to left line read from the right, but a run of latin
-    // text inside it reads from the left, and a sequence of them keeps its
-    // order: the line is turned around in direction groups rather than atom by
-    // atom
-    const groups: { readonly atoms: PlacedAtom[]; readonly rtl: boolean; readonly width: number }[] = [];
-    let rtl = true;
-    for (let index = 0; index < line.placed.length; index += 1) {
-      const item = line.placed[index];
-      if (item === undefined) continue;
-      const direction = resolvedDirection(line.placed, index, rtl);
-      if (direction !== undefined) rtl = direction;
-      const current = groups[groups.length - 1];
-      if (current === undefined || current.rtl !== rtl) {
-        groups.push({ atoms: [item], rtl, width: item.width as number });
-        continue;
-      }
-      current.atoms.push(item);
-      (current as { width: number }).width += item.width as number;
+const mirroredPlacement = (line: LaidLine): readonly PlacedAtom[] => {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const item of line.placed) {
+    min = Math.min(min, item.x as number);
+    max = Math.max(max, (item.x as number) + (item.width as number));
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return line.placed;
+
+  const groups: { readonly atoms: PlacedAtom[]; readonly rtl: boolean; width: number }[] = [];
+  let rtl = true;
+  for (let index = 0; index < line.placed.length; index += 1) {
+    const item = line.placed[index];
+    if (item === undefined) continue;
+    const direction = resolvedDirection(line.placed, index, rtl);
+    if (direction !== undefined) rtl = direction;
+    const current = groups[groups.length - 1];
+    if (current === undefined || current.rtl !== rtl) {
+      groups.push({ atoms: [item], rtl, width: item.width as number });
+      continue;
     }
+    current.atoms.push(item);
+    current.width += item.width as number;
+  }
 
-    const out: PlacedAtom[] = [];
-    let cursor = right as number;
-    for (const group of groups) {
-      const start = cursor - group.width;
-      if (group.rtl) {
-        let at = cursor;
-        for (const item of group.atoms) {
-          at -= item.width as number;
-          out.push({
-            measured: {
-              ...item.measured,
-              offsets: item.measured.offsets.map((offset) =>
-                mp((item.width as number) - (offset as number)),
-              ),
-            },
-            x: mp(at),
-            width: item.width,
-            rightToLeft: true,
-          });
-        }
-      } else {
-        let at = start;
-        for (const item of group.atoms) {
-          out.push({ measured: item.measured, x: mp(at), width: item.width, rightToLeft: false });
-          at += item.width as number;
-        }
-      }
-      cursor = start;
-    }
-    void left;
-    return out;
-  };
-
-  const topAndBottomBands = (): readonly Rect[] => {
-    const bands: Rect[] = [];
-    for (const line of block.lines) {
-      for (const item of line.placed) {
-        const anchor = item.measured.atom.object?.anchor;
-        if (anchor === undefined || anchor.wrap !== 'topAndBottom') continue;
-        if (anchor.vertical !== 'paragraph') continue;
-        const object = item.measured.atom.object;
-        if (object === undefined) continue;
-        bands.push({
-          x: request.x,
-          y: mp(request.boxTop + anchor.y),
-          width: request.width,
-          height: object.height,
+  const out: PlacedAtom[] = [];
+  let cursor = max;
+  for (const group of groups) {
+    const start = cursor - group.width;
+    if (group.rtl) {
+      let at = cursor;
+      for (const item of group.atoms) {
+        at -= item.width as number;
+        out.push({
+          measured: {
+            ...item.measured,
+            offsets: item.measured.offsets.map((offset) =>
+              mp((item.width as number) - (offset as number)),
+            ),
+          },
+          x: mp(at),
+          width: item.width,
+          rightToLeft: true,
         });
       }
+    } else {
+      let at = start;
+      for (const item of group.atoms) {
+        out.push({ measured: item.measured, x: mp(at), width: item.width, rightToLeft: false });
+        at += item.width as number;
+      }
     }
-    return bands;
-  };
-  const bands = topAndBottomBands();
-  const pushedPast = (lineTop: Mp, lineBottom: Mp, width: Mp): Mp => {
-    let pushed = lineTop;
-    for (const band of bands) {
-      const bottom = mp(band.y + band.height);
-      if (bottom <= pushed) continue;
-      if (band.y >= lineBottom) continue;
-      if (band.width < width) continue;
-      pushed = bottom;
+    cursor = start;
+  }
+  return out;
+};
+
+interface LineTops {
+  readonly tops: readonly Mp[];
+  readonly bottom: Mp;
+  readonly count: number;
+}
+
+const lineTopsOf = (request: BlockFragmentRequest): LineTops => {
+  const bands = bandsOf(request);
+  const tops: Mp[] = [];
+  let y = request.boxTop;
+  let count = 0;
+  for (let index = request.lineStart; index < request.lineEnd; index += 1) {
+    const geometry = request.block.lines[index]?.geometry;
+    if (geometry === undefined) {
+      tops.push(y);
+      continue;
     }
-    return pushed;
-  };
+    count += 1;
+    if (bands.length > 0) {
+      const lineBottom = mp(y + geometry.height);
+      let pushed = y;
+      for (const band of bands) {
+        const bottom = mp(band.y + band.height);
+        if (bottom <= pushed || band.y >= lineBottom || band.width < geometry.width) continue;
+        pushed = bottom;
+      }
+      y = pushed;
+    }
+    tops.push(y);
+    y = mp(y + geometry.height);
+  }
+  return { tops, bottom: y, count };
+};
+
+interface BuiltLines {
+  readonly lines: readonly LineFragment[];
+  readonly refs: readonly LineRef[];
+}
+
+const buildLines = (request: BlockFragmentRequest, tops: readonly Mp[]): BuiltLines => {
+  const block = request.block;
+  const base = block.docRange.start as number;
+  const shift = mp(request.x - block.originX);
+  const mirrored = block.format.direction === 'rtl';
+  const limit = mp(request.x + request.width);
+  const lines: LineFragment[] = [];
+  const refs: LineRef[] = [];
+  let lineId = request.lineIdStart;
+
+  const heldInside = (stop: CaretStop): CaretStop =>
+    stop.x <= request.x || stop.x >= limit
+      ? { ...stop, x: mp(Math.min(Math.max(stop.x, request.x), limit)) }
+      : stop;
+  const shifted = (run: LineRun): LineRun => (shift === 0 ? run : { ...run, x: mp(run.x + shift) });
 
   for (let index = request.lineStart; index < request.lineEnd; index += 1) {
     const line = block.lines[index];
     if (line === undefined) continue;
+    const y = tops[index - request.lineStart] ?? request.boxTop;
     const geometry = line.geometry;
-    y = pushedPast(y, mp(y + geometry.height), geometry.width);
     const baselineY = mp(y + geometry.aboveBaseline);
-    const markPos = docPos((block.docRange.end as number) - 1);
-    const end = lineEndOf(line, markPos);
-    const endsWithBreak = index < block.lines.length - 1 || line.breakAfter !== 'none';
-    const placedAtoms = placedOf(line);
+    const last = index === block.lines.length - 1;
+    const end = lineEndOf(line, docPos((block.docRange.end as number) - 1), base);
+    const placed = mirrored ? mirroredPlacement(line) : line.placed;
     const rawStops = request.collect
-      ? caretStopsOfPlaced(placedAtoms, baselineY, end, endsWithBreak, mp(line.textOrigin + shift))
+      ? caretStopsOfPlaced(
+          placed,
+          baselineY,
+          end,
+          !last || line.breakAfter !== 'none',
+          mp(line.textOrigin + shift),
+          base,
+        )
       : [];
-    // a cell clips its content to the content box, so a caret stop that the
-    // unbreakable text has pushed past the box must be held inside it too, or
-    // the caret is painted over the cell border
-    const stops =
-      request.cell === undefined
-        ? rawStops
-        : rawStops.map((stop) =>
-            stop.x <= request.x || stop.x >= mp(request.x + request.width)
-              ? { ...stop, x: mp(Math.min(Math.max(stop.x, request.x), mp(request.x + request.width))) }
-              : stop,
-          );
     const marks = request.marks
-      ? marksOfPlaced(line, baselineY, index === block.lines.length - 1).map((mark) =>
+      ? marksOfPlaced(line, baselineY, last).map((mark) =>
           shift === 0 ? mark : { ...mark, x: mp(mark.x + shift) },
         )
       : [];
-    const runs: LineRun[] = [];
-    const shifted = (run: LineRun): LineRun => (shift === 0 ? run : { ...run, x: mp(run.x + shift) });
-    for (const run of runsOfPlaced(line.prefix)) runs.push(shifted(run));
-    for (const run of runsOfPlaced(placedAtoms)) runs.push(shifted(run));
-    const fragment: LineFragment = {
+    const stops = request.cell === undefined ? rawStops : rawStops.map(heldInside);
+    const runs = [...runsOfPlaced(line.prefix, base), ...runsOfPlaced(placed, base)].map(shifted);
+    lines.push({
       id: lineId,
       box: { x: request.x, y, width: geometry.width, height: geometry.height },
       baselineY,
       ascent: geometry.aboveBaseline,
       descent: geometry.belowBaseline,
       lineHeight: geometry.height,
-      atoms: atomsOf(placedAtoms, shift),
+      atoms: atomsOf(placed, shift, base),
       runs,
       caretStops: stops,
       justified: line.justified,
       bidiLevels: [],
       breakAfter: line.breakAfter,
       marks,
-    };
-    lineFragments.push(fragment);
+    });
     lineId += 1;
-    if (request.collect) {
-      const first = runs[0];
-      refs.push({
-        start: line.placed[0]?.measured.atom.source.start ?? end,
-        end,
-        page: request.page,
-        block: request.id,
-        line: index,
-        paint: first?.paint ?? 0,
-        x: first?.x ?? request.x,
-        baselineY,
-        caretStops: stops,
-      });
-      for (const stop of stops) caretStops.push(stop);
-    }
-    y = mp(y + geometry.height);
-  }
-
-  return {
-    fragment: {
-      id: request.id,
-      kind: 'paragraph',
-      box: {
-        x: request.x,
-        y: request.boxTop,
-        width: request.width,
-        height: mp(y - request.boxTop),
-      },
+    if (!request.collect) continue;
+    const first = runs[0];
+    const firstAtom = line.placed[0];
+    refs.push({
+      start:
+        firstAtom === undefined
+          ? end
+          : docPos((firstAtom.measured.atom.source.start as number) + base),
+      end,
       page: request.page,
-      column: request.column,
-      docRange: block.docRange,
-      split: request.split,
-      lines: lineFragments,
-      borders: block.format.borders,
-      shading: block.format.shading,
-      cell: request.cell,
-    },
-    refs,
-    caretStops,
-    nextLineId: lineId,
+      block: request.id,
+      line: index,
+      paint: first?.paint ?? 0,
+      x: first?.x ?? request.x,
+      baselineY,
+      caretStops: stops,
+    });
+  }
+  return { lines, refs };
+};
+
+export interface BlockFragmentResult {
+  readonly fragment: BlockFragment;
+  readonly nextLineId: number;
+}
+
+export const blockFragmentOf = (request: BlockFragmentRequest): BlockFragmentResult => {
+  const block = request.block;
+  const placedTops = lineTopsOf(request);
+  let built: BuiltLines | undefined;
+  const build = (): BuiltLines => {
+    if (built === undefined) {
+      const created = buildLines(request, placedTops.tops);
+      deepFreeze(created.lines);
+      built = created;
+    }
+    return built;
   };
+  const fragment: BlockFragment = {
+    id: request.id,
+    kind: 'paragraph',
+    box: {
+      x: request.x,
+      y: request.boxTop,
+      width: request.width,
+      height: mp(placedTops.bottom - request.boxTop),
+    },
+    page: request.page,
+    column: request.column,
+    docRange: block.docRange,
+    split: request.split,
+    get lines(): readonly LineFragment[] {
+      return build().lines;
+    },
+    borders: block.format.borders,
+    shading: block.format.shading,
+    cell: request.cell,
+  };
+  deferKeys(fragment, LINE_KEYS);
+  origins.set(fragment, {
+    lines: block.lines,
+    lineStart: request.lineStart,
+    lineEnd: request.lineEnd,
+    shift: mp(request.x - block.originX),
+    decoration: block.format,
+    base: undefined,
+  });
+  if (request.collect) lineRefs.set(fragment, () => build().refs);
+  return { fragment, nextLineId: request.lineIdStart + placedTops.count };
+};
+
+export const lineCountOf = (fragment: BlockFragment): number => {
+  const origin = origins.get(fragment);
+  return origin === undefined ? fragment.lines.length : origin.lineEnd - origin.lineStart;
+};
+
+export interface FragmentMove {
+  readonly dy: Mp;
+  readonly id: number;
+  readonly page: number;
+  readonly lineId: number;
+}
+
+export const movedFragment = (source: BlockFragment, move: FragmentMove): BlockFragment => {
+  const { dy } = move;
+  let built: readonly LineFragment[] | undefined;
+  const build = (): readonly LineFragment[] =>
+    deepFreeze(
+      source.lines.map(
+        (line, at): LineFragment => ({
+          ...line,
+          id: move.lineId - at,
+          box: { ...line.box, y: mp(line.box.y + dy) },
+          baselineY: mp(line.baselineY + dy),
+          caretStops: line.caretStops.map((stop) => ({
+            ...stop,
+            baselineY: mp(stop.baselineY + dy),
+          })),
+          marks: line.marks.map((mark) => ({ ...mark, baselineY: mp(mark.baselineY + dy) })),
+        }),
+      ),
+    );
+  const fragment: BlockFragment = {
+    id: move.id,
+    kind: source.kind,
+    box: { ...source.box, y: mp(source.box.y + dy) },
+    page: move.page,
+    column: source.column,
+    docRange: source.docRange,
+    split: source.split,
+    get lines(): readonly LineFragment[] {
+      built ??= build();
+      return built;
+    },
+    borders: source.borders,
+    shading: source.shading,
+    cell: source.cell,
+  };
+  deferKeys(fragment, LINE_KEYS);
+  const origin = origins.get(source);
+  if (origin !== undefined) origins.set(fragment, { ...origin, base: source });
+  return fragment;
 };
 
 export const STRONG_RTL = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u074f\u0750-\u077f\u08a0-\u08ff\ufb1d-\ufdff\ufdf0-\ufeff]/;
@@ -584,17 +710,17 @@ const lineNumbersFor = (
   return marks;
 };
 
-
-
-
-
-
-
-
-export const finalize = (input: FinalizeInput): LayoutResult => {
-  const caretStops: CaretStop[] = [];
-  const refs: LineRef[] = [];
-  const pages: PageFragment[] = [];
+const groupByPage = <T extends { readonly page: number }>(
+  items: readonly T[],
+): ReadonlyMap<number, readonly T[]> => {
+  const out = new Map<number, T[]>();
+  for (const item of items) {
+    const list = out.get(item.page);
+    if (list === undefined) out.set(item.page, [item]);
+    else list.push(item);
+  }
+  return out;
+};
 
 const flowedHeight = (page: PageState, blocks: readonly BlockFragment[]): Mp => {
   let bottom = page.contentBox.y as number;
@@ -610,6 +736,13 @@ const flowedPage = (page: PageState, width: Mp, blocks: readonly BlockFragment[]
   width,
   height: flowedHeight(page, blocks),
 });
+
+export const finalize = (input: FinalizeInput): LayoutResult => {
+  const collected: BlockFragment[] = [];
+  const pages: PageFragment[] = [];
+  const piecesByPage = groupByPage(input.pieces);
+  const rowsByPage = groupByPage(input.rows);
+
   const tableById = new Map<number, PlacedTable>();
   const tableOrder = new Map<number, number>();
   for (const table of input.tables) {
@@ -623,8 +756,8 @@ const flowedPage = (page: PageState, width: Mp, blocks: readonly BlockFragment[]
 
   for (const page of input.pages) {
     const alignment = input.verticalAlignment.get(page.section) ?? 'top';
-    const unshiftedPieces = input.pieces.filter((piece) => piece.page === page.index);
-    const unshiftedRows = input.rows.filter((row) => row.page === page.index);
+    const unshiftedPieces = piecesByPage.get(page.index) ?? [];
+    const unshiftedRows = rowsByPage.get(page.index) ?? [];
     const shift = verticalShiftOf(
       alignment,
       page,
@@ -677,8 +810,7 @@ const flowedPage = (page: PageState, width: Mp, blocks: readonly BlockFragment[]
         collect: !piece.repeat,
         marks: input.marks,
       });
-      for (const ref of result.refs) refs.push(ref);
-      for (const stop of result.caretStops) caretStops.push(stop);
+      if (!piece.repeat) collected.push(result.fragment);
       lineId = result.nextLineId;
       blocks.push(result.fragment);
     }
@@ -739,7 +871,10 @@ const flowedPage = (page: PageState, width: Mp, blocks: readonly BlockFragment[]
     stories,
     paint: input.paint,
     objectText: input.objectText,
-    indices: buildIndices({ lines: refs, caretStops, pageCount: pages.length }),
+    indices: buildIndices({
+      lines: () => collected.flatMap((fragment) => lineRefs.get(fragment)?.() ?? []),
+      pageCount: pages.length,
+    }),
     diagnostics: input.diagnostics,
   });
 };

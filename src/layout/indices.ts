@@ -1,4 +1,5 @@
 import type { Mp } from '../units/index.js';
+import { deferKeys } from './freeze.js';
 import type { CaretStop, DocPos, DocSpan, FragmentRef, LayoutIndices } from './types.js';
 
 export interface LineRef {
@@ -14,8 +15,7 @@ export interface LineRef {
 }
 
 export interface IndexInput {
-  readonly lines: readonly LineRef[];
-  readonly caretStops: readonly CaretStop[];
+  readonly lines: () => readonly LineRef[];
   readonly pageCount: number;
 }
 
@@ -37,56 +37,75 @@ const search = (lines: readonly LineRef[], pos: DocPos): number => {
   return found;
 };
 
-export const buildIndices = (input: IndexInput): LayoutIndices => {
-  const lines = input.lines;
-  const pageSpans: Array<DocSpan | undefined> = [];
-  for (let page = 0; page < input.pageCount; page += 1) {
-    let start: DocPos | undefined;
-    let end: DocPos | undefined;
-    for (const line of lines) {
-      if (line.page !== page) continue;
-      if (start === undefined) start = line.start;
-      end = line.end;
-    }
-    pageSpans.push(start === undefined || end === undefined ? undefined : { start, end });
+const pageSpansOf = (
+  lines: readonly LineRef[],
+  pageCount: number,
+): readonly (DocSpan | undefined)[] => {
+  const starts: (DocPos | undefined)[] = [];
+  const ends: (DocPos | undefined)[] = [];
+  for (const line of lines) {
+    if (starts[line.page] === undefined) starts[line.page] = line.start;
+    ends[line.page] = line.end;
   }
+  const spans: (DocSpan | undefined)[] = [];
+  for (let page = 0; page < pageCount; page += 1) {
+    const start = starts[page];
+    const end = ends[page];
+    spans.push(start === undefined || end === undefined ? undefined : { start, end });
+  }
+  return spans;
+};
+
+const refOf = (line: LineRef): FragmentRef => ({
+  page: line.page,
+  block: line.block,
+  line: line.line,
+  paint: line.paint,
+  x: line.x,
+  baselineY: line.baselineY,
+});
+
+const memo = <T>(build: () => T): (() => T) => {
+  let built: { readonly value: T } | undefined;
+  return () => {
+    built ??= { value: build() };
+    return built.value;
+  };
+};
+
+const INDEX_KEYS: ReadonlySet<string> = new Set(['caretStops']);
+
+export const buildIndices = (input: IndexInput): LayoutIndices => {
+  const linesOf = memo(input.lines);
+  const spansOf = memo(() => pageSpansOf(linesOf(), input.pageCount));
+  const stopsOf = memo((): readonly CaretStop[] =>
+    Object.freeze(linesOf().flatMap((line) => line.caretStops)),
+  );
 
   const positionToFragment = (pos: DocPos): FragmentRef | undefined => {
+    const lines = linesOf();
     const index = search(lines, pos);
     if (index < 0) return undefined;
     const line = lines[index];
     if (line === undefined) return undefined;
-    if (pos >= line.end && index + 1 < lines.length && line.end === lines[index + 1]?.start) {
-      const next = lines[index + 1];
-      if (next !== undefined) {
-        return {
-          page: next.page,
-          block: next.block,
-          line: next.line,
-          paint: next.paint,
-          x: next.x,
-          baselineY: next.baselineY,
-        };
-      }
-    }
-    return {
-      page: line.page,
-      block: line.block,
-      line: line.line,
-      paint: line.paint,
-      x: line.x,
-      baselineY: line.baselineY,
-    };
+    const next = lines[index + 1];
+    if (pos >= line.end && next !== undefined && line.end === next.start) return refOf(next);
+    return refOf(line);
   };
 
   const fragmentToPage = (pos: DocPos): number => positionToFragment(pos)?.page ?? -1;
 
-  const pageToFragmentRange = (page: number): DocSpan | undefined => pageSpans[page];
+  const pageToFragmentRange = (page: number): DocSpan | undefined => spansOf()[page];
 
-  return {
-    positionToFragment,
-    fragmentToPage,
-    pageToFragmentRange,
-    caretStops: input.caretStops,
-  };
+  return deferKeys(
+    {
+      positionToFragment,
+      fragmentToPage,
+      pageToFragmentRange,
+      get caretStops(): readonly CaretStop[] {
+        return stopsOf();
+      },
+    },
+    INDEX_KEYS,
+  );
 };

@@ -4,7 +4,7 @@ import type { LineBox } from '../measure/index.js';
 import type { Atom } from './atoms.js';
 import type { MeasuredAtom, MeasureContext } from './intrinsic.js';
 import { advanceAt, nextTabStop, trimmedTabGap } from './intrinsic.js';
-import type { CaretStop, DocPos, LineRun, ObjectPlacement } from './types.js';
+import type { CaretStop, DocPos, DocRange, LineRun, ObjectPlacement } from './types.js';
 import type { RunAnnotation } from '../model/index.js';
 import { docPos } from './types.js';
 
@@ -129,20 +129,25 @@ const sameAnnotation = (left: RunAnnotation, right: RunAnnotation): boolean =>
   left.token?.key === right.token?.key &&
   left.token?.placeholder === right.token?.placeholder;
 
-const sameRun = (previous: LineRun, atom: Atom): boolean =>
+const sameRun = (previous: LineRun, atom: Atom, base: number): boolean =>
   previous.paint === atom.paint &&
   previous.object === undefined &&
   atom.object === undefined &&
-  previous.source.end === atom.source.start &&
+  (previous.source.end as number) === (atom.source.start as number) + base &&
   sameAnnotation(previous.annotation, atom.annotation);
 
-export const runsOfPlaced = (placed: readonly PlacedAtom[]): readonly LineRun[] => {
+const rebased = (source: DocRange, base: number): DocRange =>
+  base === 0
+    ? source
+    : { start: docPos((source.start as number) + base), end: docPos((source.end as number) + base) };
+
+export const runsOfPlaced = (placed: readonly PlacedAtom[], base = 0): readonly LineRun[] => {
   const runs: LineRun[] = [];
   for (const item of placed) {
     const atom = item.measured.atom;
     const previous = runs[runs.length - 1];
     const object: ObjectPlacement | undefined = atom.object;
-    if (previous !== undefined && sameRun(previous, atom)) {
+    if (previous !== undefined && sameRun(previous, atom, base)) {
       // the atoms of a run are not always in ascending x: a right to left line
       // places them in descending order, so the run box is their union
       const left = Math.min(previous.x as number, item.x as number);
@@ -159,7 +164,7 @@ export const runsOfPlaced = (placed: readonly PlacedAtom[]): readonly LineRun[] 
         descent: mp(Math.max(previous.descent, descentOfAtom(atom))),
         object: undefined,
         text: previous.text + atom.text,
-        source: { start: previous.source.start, end: atom.source.end },
+        source: { start: previous.source.start, end: docPos((atom.source.end as number) + base) },
         annotation: previous.annotation,
         token: previous.token,
       };
@@ -174,7 +179,7 @@ export const runsOfPlaced = (placed: readonly PlacedAtom[]): readonly LineRun[] 
       descent: descentOfAtom(atom),
       object,
       text: atom.text,
-      source: atom.source,
+      source: rebased(atom.source, base),
       annotation: atom.annotation,
       token: atom.annotation.token,
     });
@@ -188,13 +193,14 @@ export const caretStopsOfPlaced = (
   lineEnd: DocPos,
   endsWithBreak: boolean,
   origin: Mp = mp(0),
+  base = 0,
 ): readonly CaretStop[] => {
   const stops: CaretStop[] = [];
   for (const item of placed) {
     const atom = item.measured.atom;
     const lengths = atom.lengths;
     const offsets = item.measured.offsets;
-    let position = atom.source.start as number;
+    let position = (atom.source.start as number) + base;
     for (let index = 0; index < offsets.length; index += 1) {
       const stop: CaretStop = {
         docPos: docPos(position),

@@ -69,3 +69,6 @@ export {
   removeChild,
   replaceChild,
 } from './tree.js';
+
+export type { Shadow } from './shadow.js';
+export { ShadowStore, sameNode } from './shadow.js';

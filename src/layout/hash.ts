@@ -1,25 +1,35 @@
-const FNV_OFFSET_BASIS = 0xcbf29ce484222325n;
-const FNV_PRIME = 0x100000001b3n;
-const UINT64_MASK = 0xffffffffffffffffn;
-const FIELD_SEPARATOR = '\x00';
+const FIELD_SEPARATOR = 0x9e37;
+
+const SEED_LOW = 0x811c9dc5;
+const SEED_HIGH = 0xcbf29ce4;
+const PRIME_LOW = 0x01000193;
+const PRIME_HIGH = 0x5bd1e995;
+
+const word = (value: number): string => (value >>> 0).toString(16).padStart(8, '0');
 
 export class Hasher {
-  private state = FNV_OFFSET_BASIS;
+  private low = SEED_LOW;
+  private high = SEED_HIGH;
 
   add(value: string): void {
-    let state = this.state;
+    let low = this.low;
+    let high = this.high;
     for (let index = 0; index < value.length; index += 1) {
-      state ^= BigInt(value.charCodeAt(index));
-      state = (state * FNV_PRIME) & UINT64_MASK;
+      const code = value.charCodeAt(index);
+      low = Math.imul(low ^ code, PRIME_LOW);
+      high = Math.imul(high ^ code ^ (low >>> 15), PRIME_HIGH);
     }
-    this.state = state;
+    this.low = low;
+    this.high = high;
   }
 
   field(value: string | number | boolean | undefined): void {
-    this.add(value === undefined ? FIELD_SEPARATOR : `${value}${FIELD_SEPARATOR}`);
+    if (value !== undefined) this.add(typeof value === 'string' ? value : String(value));
+    this.low = Math.imul(this.low ^ FIELD_SEPARATOR, PRIME_LOW);
+    this.high = Math.imul(this.high ^ (this.low >>> 13), PRIME_HIGH);
   }
 
   digest(): string {
-    return this.state.toString(16).padStart(16, '0');
+    return `${word(this.high)}${word(this.low)}`;
   }
 }

@@ -6,11 +6,10 @@ import { SectionProperties } from '../model/index.js';
 import type { TextMeasurer } from '../measure/index.js';
 import type { FontResolver } from './fonts.js';
 import type { PaintRegistry } from './paint.js';
-import type { Hasher } from './hash.js';
-import { ingestStory } from './ingest.js';
+import { fieldTypesOfStory, ingestStory } from './ingest.js';
 import { themeResolutionOf } from './theme-resolution.js';
 import type { PreparedParagraph } from './paragraph-blocks.js';
-import { buildParagraphBlock, intrinsicWidths, prepareParagraphs } from './paragraph-blocks.js';
+import { buildParagraphBlock, prepareParagraphs, widthsOfPrepared } from './paragraph-blocks.js';
 import { spaceAfterOf, spaceBeforeOf } from './paginate.js';
 import type { PaginateBlock } from './paginate.js';
 import type { PieceDraft, PlacedPiece } from './paginate.js';
@@ -24,7 +23,10 @@ import { SINGLE_LINE_MULTIPLE, autoSpacing } from '../measure/index.js';
 import { tableFragmentsOf } from './table-fragments.js';
 import { blockFragmentOf } from './finalize.js';
 import type { Section } from './sections.js';
-import type { PageFieldValues } from './fields.js';
+import type { PageFieldType, PageFieldValues } from './fields.js';
+import { pageFieldText } from './fields.js';
+import { Hasher } from './hash.js';
+import type { LayoutCache } from './cache.js';
 import type {
   BlockFragment,
   CellFragment,
@@ -124,6 +126,14 @@ export interface RegionRequest {
   readonly defaultTabStop: Mp;
   readonly diagnostics: LayoutDiagnostic[];
   readonly marks: boolean;
+  readonly cache?: LayoutCache | undefined;
+}
+
+export interface CachedRegion {
+  readonly layout: RegionLayout;
+  readonly diagnostics: readonly LayoutDiagnostic[];
+  readonly notes: readonly LayoutDiagnostic[];
+  readonly digest: string;
 }
 
 export interface RegionLayout {
@@ -151,7 +161,7 @@ const layoutRegionTable = (
 ): { readonly cursor: Mp; readonly nextLineId: number } | undefined => {
   const { request, prepared } = state;
   const widths = new Map<number, IntrinsicWidths>();
-  for (const entry of prepared) widths.set(entry.paragraph.index, intrinsicWidths(entry.measured));
+  for (const entry of prepared) widths.set(entry.paragraph.index, widthsOfPrepared(entry));
   const preparation = prepareTables(
     {
       prepared,
@@ -268,6 +278,7 @@ export const layoutRegion = (request: RegionRequest): RegionLayout => {
     pageFields: request.values,
     theme: themeResolutionOf(request.model),
     hash: request.hash,
+    cache: request.cache,
   });
   for (const diagnostic of ingested.diagnostics) request.diagnostics.push(diagnostic);
 
@@ -276,6 +287,7 @@ export const layoutRegion = (request: RegionRequest): RegionLayout => {
     fonts: request.fonts,
     paint: request.paint,
     hash: request.hash,
+    cache: request.cache,
   });
 
   const blocks: BlockFragment[] = [];
@@ -339,6 +351,41 @@ export const layoutRegion = (request: RegionRequest): RegionLayout => {
   }
 
   return { height: cursor, blocks, tables, nextLineId: lineId, textBoxes: ingested.textBoxes };
+};
+
+const storyFieldTypes = (cache: LayoutCache, story: Story, shadow: number): readonly PageFieldType[] => {
+  const known = cache.fieldTypes.get(story.id);
+  if (known !== undefined && known.shadow === shadow) return known.types;
+  const types = fieldTypesOfStory(story);
+  cache.fieldTypes.set(story.id, { shadow, types });
+  return types;
+};
+
+export const layoutCachedRegion = (request: RegionRequest, cache: LayoutCache): RegionLayout => {
+  const shadow = cache.shadows.of(request.story.element).id;
+  const fields = storyFieldTypes(cache, request.story, shadow)
+    .map((type) => `${type}=${pageFieldText(type, request.values)}`)
+    .join(',');
+  const key = `${request.story.id}|${shadow}|${request.x}|${request.width}|${fields}`;
+  let cached = cache.region(key);
+  if (cached === undefined) {
+    const diagnostics: LayoutDiagnostic[] = [];
+    const hash = new Hasher();
+    const collected = request.fonts.collect(() =>
+      layoutRegion({ ...request, blockIdBase: 0, lineIdBase: 0, diagnostics, hash, cache }),
+    );
+    cached = {
+      layout: collected.value,
+      diagnostics,
+      notes: collected.notes,
+      digest: hash.digest(),
+    };
+    cache.keepRegion(key, cached);
+  }
+  request.fonts.replay(cached.notes);
+  for (const diagnostic of cached.diagnostics) request.diagnostics.push(diagnostic);
+  request.hash.field(cached.digest);
+  return cached.layout;
 };
 
 export const storyLayoutOf = (story: Story, blockCount: number): StoryLayout => ({

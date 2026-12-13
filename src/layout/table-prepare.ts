@@ -19,7 +19,7 @@ import {
   spreadSpanning,
   tableShift,
 } from './table-columns.js';
-import type { IntrinsicWidths, PreparedParagraph } from './paragraph-blocks.js';
+import type { IntrinsicWidths, ParagraphWidths, PreparedParagraph } from './paragraph-blocks.js';
 import { buildParagraphBlock } from './paragraph-blocks.js';
 import type { PaginateBlock } from './paginate.js';
 import type {
@@ -121,7 +121,7 @@ const ROTATED_LINE_WIDTH_MP = 2000000;
 
 export interface TablePrepareState {
   readonly prepared: readonly PreparedParagraph[];
-  readonly paragraphWidths: ReadonlyMap<number, IntrinsicWidths>;
+  readonly paragraphWidths: ParagraphWidths;
   readonly defaultTabStop: Mp;
   readonly defaultLineBox: LineBox;
   readonly contentX: Mp;
@@ -152,7 +152,7 @@ interface PrepareContext {
 
 const cellIntrinsic = (
   cell: IngestedCell,
-  paragraphWidths: ReadonlyMap<number, IntrinsicWidths>,
+  paragraphWidths: ParagraphWidths,
 ): IntrinsicWidths => {
   let min = 0;
   let preferred = 0;
@@ -174,7 +174,7 @@ const cellIntrinsic = (
 
 export const tableIntrinsic = (
   table: IngestedTable,
-  paragraphWidths: ReadonlyMap<number, IntrinsicWidths>,
+  paragraphWidths: ParagraphWidths,
 ): IntrinsicWidths => {
   const requirements = columnRequirements(table, paragraphWidths);
   let min = 0;
@@ -188,7 +188,7 @@ export const tableIntrinsic = (
 
 const columnRequirements = (
   table: IngestedTable,
-  paragraphWidths: ReadonlyMap<number, IntrinsicWidths>,
+  paragraphWidths: ParagraphWidths,
 ): readonly ColumnRequirement[] => {
   const count = table.columnCount;
   const mins: number[] = [];

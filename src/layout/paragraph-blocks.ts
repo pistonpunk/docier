@@ -14,15 +14,28 @@ import type { DocumentGrid } from './sections.js';
 import type { PlacedAtom } from './line-geometry.js';
 import type { FontFace, FontResolver } from './fonts.js';
 import type { PaintRegistry } from './paint.js';
-import type { Hasher } from './hash.js';
+import { Hasher } from './hash.js';
+import type { LayoutCache } from './cache.js';
+import type { LayoutDiagnostic } from './types.js';
+import { docPos } from './types.js';
 import type { PaginateBlock } from './paginate.js';
 
-export interface PreparedParagraph {
-  readonly paragraph: IngestedParagraph;
+export interface PreparedCore {
   readonly atoms: readonly Atom[];
   readonly measured: readonly MeasuredAtom[];
   readonly numberPrefix: readonly MeasuredAtom[];
   readonly markBox: LineBox;
+  readonly digest: string;
+  readonly notes: readonly LayoutDiagnostic[];
+  readonly floats: boolean;
+  readonly noted: boolean;
+  readonly lines: Map<string, readonly LaidLine[]>;
+  widths: IntrinsicWidths | undefined;
+}
+
+export interface PreparedParagraph extends PreparedCore {
+  readonly paragraph: IngestedParagraph;
+  readonly core: PreparedCore;
 }
 
 export interface ParagraphPrepareContext {
@@ -30,7 +43,10 @@ export interface ParagraphPrepareContext {
   readonly fonts: FontResolver;
   readonly paint: PaintRegistry;
   readonly hash: Hasher;
+  readonly cache?: LayoutCache | undefined;
 }
+
+const MAX_CACHED_LINE_SETS = 4;
 
 const NUMBER_ATOM_ID = -1;
 const NUMBER_SPACE_ID = -2;
@@ -69,7 +85,7 @@ const prefixAtom = (
     breakAfter: false,
     breakHyphen: false,
     forcedBreak: 'none',
-    source: { start: paragraph.docStart, end: paragraph.docStart },
+    source: { start: docPos(0), end: docPos(0) },
     hyphen: undefined,
     level: 0,
     annotation: NO_ANNOTATION,
@@ -183,11 +199,12 @@ const numberPlacement = (
   return { prefix: placed, textStart: end };
 };
 
-export const prepareParagraph = (
+const prepareCore = (
   paragraph: IngestedParagraph,
   context: ParagraphPrepareContext,
-): PreparedParagraph => {
-  const { measurer, fonts, paint, hash } = context;
+): PreparedCore => {
+  const { measurer, fonts, paint } = context;
+  const hash = new Hasher();
   const spacing = paragraph.format.spacing;
   const atoms = atomize(paragraph, {
     measurer,
@@ -199,9 +216,6 @@ export const prepareParagraph = (
   );
   const markBox = fonts.face(paragraph.markFormat, spacing).lineBox;
   const format = paragraph.format;
-  hash.field(paragraph.index);
-  hash.field(paragraph.docStart);
-  hash.field(paragraph.docEnd);
   hash.field(paragraph.paragraphGroup);
   hash.field(format.justification);
   hash.field(format.direction);
@@ -254,11 +268,59 @@ export const prepareParagraph = (
   for (const atom of atoms) hashAtom(hash, atom);
   for (const atom of prefix) hashAtom(hash, atom);
   return {
-    paragraph,
     atoms,
     measured: measureAtoms(withLeaders),
     numberPrefix: measureAtoms(prefix),
     markBox,
+    digest: hash.digest(),
+    notes: [],
+    floats: atoms.some((atom) => atom.object?.anchor !== undefined),
+    noted: atoms.some((atom) => atom.noteId !== undefined),
+    lines: new Map(),
+    widths: undefined,
+  };
+};
+
+const numberingKeyOf = (paragraph: IngestedParagraph): string => paragraph.numbering?.text ?? '';
+
+const coreOf = (paragraph: IngestedParagraph, context: ParagraphPrepareContext): PreparedCore => {
+  const cache = context.cache;
+  const source = paragraph.source;
+  if (cache === undefined || source === undefined) return prepareCore(paragraph, context);
+  const numbering = numberingKeyOf(paragraph);
+  const known = cache.cores.get(source);
+  if (known !== undefined && known.numbering === numbering) {
+    context.fonts.replay(known.core.notes);
+    return known.core;
+  }
+  const collected = context.fonts.collect(() => prepareCore(paragraph, context));
+  const core: PreparedCore = { ...collected.value, notes: collected.notes };
+  cache.cores.set(source, { numbering, core });
+  return core;
+};
+
+export const prepareParagraph = (
+  paragraph: IngestedParagraph,
+  context: ParagraphPrepareContext,
+): PreparedParagraph => {
+  const core = coreOf(paragraph, context);
+  context.hash.field(paragraph.index);
+  context.hash.field(paragraph.docStart);
+  context.hash.field(paragraph.docEnd);
+  context.hash.field(core.digest);
+  return {
+    paragraph,
+    core,
+    atoms: core.atoms,
+    measured: core.measured,
+    numberPrefix: core.numberPrefix,
+    markBox: core.markBox,
+    digest: core.digest,
+    notes: core.notes,
+    floats: core.floats,
+    noted: core.noted,
+    lines: core.lines,
+    widths: undefined,
   };
 };
 
@@ -267,6 +329,19 @@ export const prepareParagraphs = (
   context: ParagraphPrepareContext,
 ): readonly PreparedParagraph[] =>
   paragraphs.map((paragraph) => prepareParagraph(paragraph, context));
+
+export interface ParagraphWidths {
+  get(index: number): IntrinsicWidths | undefined;
+}
+
+export const widthsOfPrepared = (prepared: PreparedParagraph): IntrinsicWidths => {
+  const core = prepared.core;
+  const known = core.widths;
+  if (known !== undefined) return known;
+  const created = intrinsicWidths([...core.numberPrefix, ...core.measured]);
+  core.widths = created;
+  return created;
+};
 
 export interface IntrinsicWidths {
   readonly min: Mp;
@@ -385,28 +460,45 @@ export const buildParagraphBlock = (
 ): PaginateBlock => {
   const paragraph = prepared.paragraph;
   const format = paragraph.format;
-  const measureContext: MeasureContext = {
-    tabOrigin: contentX,
-    tabStops: format.tabStops,
-    defaultTabStop: context.defaultTabStop,
-  };
   const grid = context.documentGrid;
-  const measured =
-    grid?.charPitch === undefined
-      ? prepared.measured
-      : snapAtomsToGrid(prepared.measured, grid.charPitch);
-  const lines: readonly LaidLine[] = assembleParagraph({
-    measured,
-    format,
-    fallbackBox: prepared.markBox,
-    context: measureContext,
-    numbering: numberPlacement(prepared, contentX, measureContext),
-    contentX,
-    contentWidth,
-    externalBands,
-  });
-  const finalLines =
-    grid === undefined ? lines : lines.map((line) => snapToGrid(line, grid.linePitch));
+  const assemble = (): readonly LaidLine[] => {
+    const measureContext: MeasureContext = {
+      tabOrigin: contentX,
+      tabStops: format.tabStops,
+      defaultTabStop: context.defaultTabStop,
+    };
+    const measured =
+      grid?.charPitch === undefined
+        ? prepared.measured
+        : snapAtomsToGrid(prepared.measured, grid.charPitch);
+    const lines = assembleParagraph({
+      measured,
+      format,
+      fallbackBox: prepared.markBox,
+      context: measureContext,
+      numbering: numberPlacement(prepared, contentX, measureContext),
+      contentX,
+      contentWidth,
+      externalBands,
+    });
+    return grid === undefined ? lines : lines.map((line) => snapToGrid(line, grid.linePitch));
+  };
+  let finalLines: readonly LaidLine[];
+  if (externalBands !== undefined) {
+    finalLines = assemble();
+  } else {
+    const key = `${contentX}|${contentWidth}|${context.defaultTabStop}|${
+      grid === undefined ? '' : `${grid.linePitch}/${grid.charPitch ?? ''}`
+    }`;
+    const known = prepared.lines.get(key);
+    if (known === undefined) {
+      finalLines = assemble();
+      if (prepared.lines.size >= MAX_CACHED_LINE_SETS) prepared.lines.clear();
+      prepared.lines.set(key, finalLines);
+    } else {
+      finalLines = known;
+    }
+  }
   return {
     index: paragraph.index,
     format,
