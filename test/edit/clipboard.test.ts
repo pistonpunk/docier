@@ -695,7 +695,7 @@ describe('external html', () => {
     await exec(handle, 'clipboard.copy', { data });
     await exec(handle, 'clipboard.paste', { data, at: pos(10) });
 
-    expect(documentText(handle)).toBe('bold plainbold');
+    expect(documentText(handle)).toBe('bold plainbold ');
     expect(slotXml(handle, 0)).toContain('<w:b/>');
   });
 

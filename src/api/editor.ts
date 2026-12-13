@@ -2,6 +2,7 @@ import type { DocPos, LayoutOptions, LayoutResult } from '../layout/index.js';
 import type { Mp } from '../units/index.js';
 import { fromCssPx, mp } from '../units/index.js';
 import type { XmlNode } from '../ooxml/xml/index.js';
+import { sameNode } from '../ooxml/xml/index.js';
 import { DocxPackage } from '../ooxml/package.js';
 import type { PackageSource } from '../ooxml/package.js';
 import type { DocumentModel } from '../model/index.js';
@@ -192,45 +193,68 @@ const lengthOf = (model: DocumentModel, node: XmlNode | undefined): number => {
   return paragraphLength(model, node);
 };
 
+const sameChild = (left: XmlNode | undefined, right: XmlNode | undefined): boolean =>
+  left === right ||
+  (left !== undefined &&
+    right !== undefined &&
+    left.kind !== 'element' &&
+    sameNode(left, right));
+
 const diffBody = (
   model: DocumentModel,
   before: readonly XmlNode[],
   after: readonly XmlNode[],
+  live: readonly XmlNode[],
 ): readonly DocChangePatch[] => {
   const limit = Math.min(before.length, after.length);
   let prefix = 0;
-  while (prefix < limit && before[prefix] === after[prefix]) prefix += 1;
+  while (prefix < limit && sameChild(before[prefix], after[prefix])) prefix += 1;
   let suffix = 0;
   while (
     suffix < limit - prefix &&
-    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+    sameChild(before[before.length - 1 - suffix], after[after.length - 1 - suffix])
   ) {
     suffix += 1;
   }
+  const removed = before.slice(prefix, before.length - suffix);
+  const added = live.slice(prefix, after.length - suffix);
   const patches: DocChangePatch[] = [];
-  for (const node of before.slice(prefix, before.length - suffix)) {
+  const paired = removed.length === added.length;
+  removed.forEach((node, at) => {
+    const current = added[at];
+    if (paired && current !== undefined) {
+      patches.push({
+        nodeId: nodeIdOf(model, current),
+        operation: 'set',
+        beforeLength: lengthOf(model, node),
+        afterLength: lengthOf(model, current),
+      });
+      return;
+    }
     patches.push({
       nodeId: nodeIdOf(model, node),
       operation: 'delete',
       beforeLength: lengthOf(model, node),
       afterLength: 0,
     });
-  }
-  for (const node of after.slice(prefix, after.length - suffix)) {
-    patches.push({
-      nodeId: nodeIdOf(model, node),
-      operation: 'insert',
-      beforeLength: 0,
-      afterLength: lengthOf(model, node),
-    });
+  });
+  if (!paired) {
+    for (const node of added) {
+      patches.push({
+        nodeId: nodeIdOf(model, node),
+        operation: 'insert',
+        beforeLength: 0,
+        afterLength: lengthOf(model, node),
+      });
+    }
   }
   if (patches.length === 0) {
-    const node = after[prefix];
+    const node = live[0];
     if (node !== undefined) {
       patches.push({
         nodeId: nodeIdOf(model, node),
         operation: 'set',
-        beforeLength: lengthOf(model, before[prefix]),
+        beforeLength: lengthOf(model, node),
         afterLength: lengthOf(model, node),
       });
     }
@@ -424,21 +448,30 @@ export const createEditor = (
     return value === undefined || value === 'auto' ? undefined : `#${value.toLowerCase()}`;
   };
 
-  const paint = (): void => {
+  let paintedWith = '';
+
+  const paint = (fresh = false): void => {
     const active = session;
     if (active === undefined) return;
     const previous = renderedDocument;
     const provider = options.render?.imageProvider ?? defaultImageProvider;
     const documentBackground = pageBackgroundOf(model);
-    renderedDocument = renderDocument(active.layout, rendered, {
-      ...options.render,
-      ...(documentBackground === undefined ? {} : { pageBackground: documentBackground }),
-      ...(provider === undefined ? {} : { imageProvider: provider }),
-      zoom,
-      viewMode,
-      ariaLabel: options.render?.ariaLabel ?? settings.ui.ariaLabel ?? settings.document.docId,
-    });
-    previous?.destroy();
+    const ariaLabel = options.render?.ariaLabel ?? settings.ui.ariaLabel ?? settings.document.docId;
+    const signature = JSON.stringify([documentBackground, viewMode, ariaLabel]);
+    if (!fresh && previous?.update !== undefined && signature === paintedWith) {
+      previous.update(active.layout);
+    } else {
+      renderedDocument = renderDocument(active.layout, rendered, {
+        ...options.render,
+        ...(documentBackground === undefined ? {} : { pageBackground: documentBackground }),
+        ...(provider === undefined ? {} : { imageProvider: provider }),
+        zoom,
+        viewMode,
+        ariaLabel,
+      });
+      paintedWith = signature;
+      previous?.destroy();
+    }
     input?.reveal();
   };
 
@@ -446,7 +479,7 @@ export const createEditor = (
     current: (): DocumentModel | undefined => model,
     onHydrated: (): void => {
       if (state !== 'ready') return;
-      paint();
+      paint(true);
     },
   });
 
@@ -867,15 +900,21 @@ export const createEditor = (
       pending = undefined;
       if (resolved !== undefined) selection = resolved;
       if (changed) {
+        let patches: readonly DocChangePatch[] | undefined;
+        const bodyBefore = active.historyBefore?.body ?? [];
+        const bodyAfter = active.historyBefore === undefined ? [] : activeSession.snapshot().body;
+        const liveAfter = bodyChildren(activeSession.model);
+        const changedNodes = (): readonly DocChangePatch[] => {
+          patches ??= diffBody(activeSession.model, bodyBefore, bodyAfter, liveAfter);
+          return patches;
+        };
         bus.bus.emit('docier:doc:change', {
           ...envelope(),
           transactionId: active.id,
           operation: info.commandId,
-          patches: diffBody(
-            activeSession.model,
-            active.historyBefore?.body ?? [],
-            bodyChildren(activeSession.model),
-          ),
+          get patches(): readonly DocChangePatch[] {
+            return changedNodes();
+          },
           invalidation: active.invalidation,
         });
         if (info.undoable && !suppressed) pushHistory(active, info, selection);
@@ -1117,7 +1156,7 @@ export const createEditor = (
     session = created;
     selection = caretSelection(created.index.documentStart, 'downstream');
     revision += 1;
-    paint();
+    paint(true);
     input = attachInput(inputHost);
     if (settings.document.autoFocus) {
       input.focus();
@@ -1247,7 +1286,7 @@ export const createEditor = (
         root.style.setProperty(name, value);
       }
       if (applied.applyReport.applied.includes('layout.measurer')) mountSession();
-      else if (session !== undefined) paint();
+      else if (session !== undefined) paint(true);
       bus.bus.emit('docier:configchange', {
         ...envelope(),
         keys: applied.applyReport.applied,

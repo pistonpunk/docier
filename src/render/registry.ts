@@ -47,6 +47,7 @@ export interface RendererRegistry {
   list(slot: SlotId): readonly RegisteredRenderer[];
   resolveDocument(): RegisteredDocumentRenderer | undefined;
   renderOverlays(props: PageOverlayProps): readonly SlotContent[];
+  hasOverlays(): boolean;
   onError(listener: (error: SlotError) => void): Disposable;
   readonly errors: readonly SlotError[];
 }
@@ -139,6 +140,7 @@ export const createRendererRegistry = (): RendererRegistry => {
         render: winner.render as DocumentRenderer,
       };
     },
+    hasOverlays: () => listOf('page.overlay').length > 0,
     renderOverlays: (props) => {
       const out: SlotContent[] = [];
       for (const entry of listOf('page.overlay')) {

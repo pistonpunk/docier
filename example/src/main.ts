@@ -15,6 +15,8 @@ import { createPanel } from './diagnostics';
 import type { Severity } from './diagnostics';
 import { buildFontPlan, loadFonts, registerScreenFonts } from './fonts';
 
+const checking = new URLSearchParams(location.search).has('check');
+
 const host = document.getElementById('editor-host');
 const list = document.getElementById('diagnostics-list');
 const count = document.getElementById('diagnostics-count');
@@ -121,7 +123,7 @@ try {
         zoom: 1,
         pageGapPx: 24,
         imageProvider: (id) => imageSources.get(id),
-        detectDivergence: true,
+        detectDivergence: checking,
         onDivergence: (report) => {
           panel.removeWhere((code) => code.startsWith('divergence.'));
           if (report.divergences.length === 0 && report.complete) return;
@@ -230,6 +232,7 @@ handle.events.on('docier:clipboard:degraded', (event) => {
 });
 
 handle.events.on('docier:render:layoutend', (event: LayoutEnd) => {
+  if (!checking) return;
   const diagnostics = event.result.diagnostics;
   for (const diagnostic of diagnostics) {
     panel.add({

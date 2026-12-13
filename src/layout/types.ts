@@ -409,4 +409,5 @@ export interface LayoutResult {
   readonly indices: LayoutIndices;
   readonly objectText: ReadonlyMap<string, readonly BlockFragment[]>;
   readonly diagnostics: readonly LayoutDiagnostic[];
+  readonly unchangedSince: (previous: LayoutResult) => ReadonlySet<number>;
 }

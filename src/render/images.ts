@@ -55,8 +55,25 @@ export const base64Of = (bytes: Uint8Array): string => {
   return out;
 };
 
-export const dataUrlOf = (source: RenderImageSource): string =>
-  `data:${source.mimeType};base64,${base64Of(source.bytes)}`;
+const encoded = new WeakMap<Uint8Array, { readonly mimeType: string; readonly url: string }>();
+
+export const dataUrlOf = (source: RenderImageSource): string => {
+  const known = encoded.get(source.bytes);
+  if (known !== undefined && known.mimeType === source.mimeType) return known.url;
+  const url = `data:${source.mimeType};base64,${base64Of(source.bytes)}`;
+  encoded.set(source.bytes, { mimeType: source.mimeType, url });
+  return url;
+};
+
+const hashes = new WeakMap<Uint8Array, string>();
+
+const hashOf = (bytes: Uint8Array): string => {
+  const known = hashes.get(bytes);
+  if (known !== undefined) return known;
+  const hash = sha256Hex(bytes);
+  hashes.set(bytes, hash);
+  return hash;
+};
 
 export const createImageRegistry = (options: ImageRegistryOptions = {}): ImageRegistry => {
   const supplied = new Map<string, RenderImageSource>();
@@ -93,7 +110,7 @@ export const createImageRegistry = (options: ImageRegistryOptions = {}): ImageRe
       byId.set(key, null);
       return missing(id);
     }
-    const hash = sha256Hex(source.bytes);
+    const hash = hashOf(source.bytes);
     const shared = byHash.get(hash);
     if (shared !== undefined) {
       byId.set(key, shared);

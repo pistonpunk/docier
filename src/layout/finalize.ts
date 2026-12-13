@@ -37,6 +37,7 @@ import type {
 } from './types.js';
 import { LAYOUT_RESULT_VERSION, docPos } from './types.js';
 import { deepFreeze, deferKeys } from './freeze.js';
+import { unchangedPagesOf } from './same-page.js';
 import { emptyBorderSet } from './table-borders.js';
 
 const EMPTY_PAGE_BORDERS = emptyBorderSet();
@@ -864,7 +865,7 @@ export const finalize = (input: FinalizeInput): LayoutResult => {
     ),
   ]);
 
-  return deepFreeze({
+  const result: LayoutResult = {
     version: LAYOUT_RESULT_VERSION,
     documentHash: input.hash,
     pages,
@@ -876,5 +877,7 @@ export const finalize = (input: FinalizeInput): LayoutResult => {
       pageCount: pages.length,
     }),
     diagnostics: input.diagnostics,
-  });
+    unchangedSince: (previous) => unchangedPagesOf(previous, result),
+  };
+  return deepFreeze(result);
 };

@@ -59,6 +59,7 @@ export interface RenderedDocument {
   readonly divergence?: DivergenceReport | undefined;
   setZoom(zoom: number): void;
   pageOf(index: number): RenderedPage | undefined;
+  update?(result: LayoutResult): void;
   destroy(): void;
 }
 

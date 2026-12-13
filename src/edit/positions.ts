@@ -459,17 +459,14 @@ export const buildPositionIndex = (result: LayoutResult): PositionIndex => {
 export const withParagraphs = (
   index: PositionIndex,
   paragraphs: readonly ParagraphSpan[],
-): PositionIndex => ({
-  ...index,
-  paragraphs,
-  paragraphAt: (pos) => paragraphs[index.paragraphIndexOf(pos)],
-  get stops(): readonly CaretStopEntry[] {
-    return index.stops;
-  },
-  get lines(): readonly LineEntry[] {
-    return index.lines;
-  },
-});
+): PositionIndex =>
+  Object.create(index, {
+    paragraphs: { value: paragraphs, enumerable: true },
+    paragraphAt: {
+      value: (pos: DocPos) => paragraphs[index.paragraphIndexOf(pos)],
+      enumerable: true,
+    },
+  }) as PositionIndex;
 
 export const rangeOf = (anchor: DocPos, focus: DocPos): DocRange => ({
   start: docPos(Math.min(anchor, focus)),

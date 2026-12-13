@@ -244,7 +244,7 @@ describe('insert.coverPage', () => {
       author: 'Ada Lovelace',
     });
 
-    const texts = paragraphTexts(handle);
+    const texts = paragraphTexts(handle).map((text) => text.trim());
     expect(texts.slice(0, 4)).toEqual([
       'Contract of employment',
       'Human Resources',

@@ -1,6 +1,9 @@
 import type { EditorHandle } from '../api/editor.js';
 import type { Unsubscribe } from '../api/types.js';
 import { blockText } from '../edit/index.js';
+import { spanText } from '../edit/positions.js';
+import type { ParagraphSlot } from '../edit/session.js';
+import type { XmlElement } from '../ooxml/xml/index.js';
 import { wordRuns } from '../edit/words.js';
 import type { PageFragment } from '../layout/index.js';
 import { DEFAULT_ZOOM } from '../api/constants.js';
@@ -62,16 +65,23 @@ export interface EditorQueryOptions {
   readonly indents?: ((page: number) => RulerIndents | undefined) | undefined;
 }
 
+const wordCounts = new WeakMap<XmlElement, { readonly text: string; readonly words: number }>();
+
+const wordsIn = (slot: ParagraphSlot): number => {
+  const text = spanText(slot.span);
+  const known = wordCounts.get(slot.element);
+  if (known !== undefined && known.text === text) return known.words;
+  let words = 0;
+  for (const run of wordRuns(text)) if (run.word) words += 1;
+  wordCounts.set(slot.element, { text, words });
+  return words;
+};
+
 export const countWords = (handle: EditorHandle): number => {
   const session = handle.session;
   if (session === undefined) return 0;
   let total = 0;
-  for (const span of session.index.paragraphs) {
-    const text = blockText(span);
-    for (const run of wordRuns(text)) {
-      if (run.word) total += 1;
-    }
-  }
+  for (const slot of session.slots()) total += wordsIn(slot);
   return total;
 };
 

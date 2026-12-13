@@ -1,4 +1,4 @@
-import type { LayoutResult } from '../layout/index.js';
+import type { LayoutResult, PageFragment } from '../layout/index.js';
 import type {
   DocumentRenderer,
   RenderedDocument,
@@ -23,6 +23,7 @@ import { createRendererRegistry } from './registry.js';
 import type { DivergenceReport } from './divergence.js';
 import { awaitsFonts, detectDivergence } from './divergence.js';
 import { createImageRegistry } from './images.js';
+import type { ImageRegistry, RenderIssue } from './images.js';
 
 export const resolveRenderOptions = (options: RenderOptions = {}): ResolvedRenderOptions => ({
   zoom: clampZoom(options.zoom ?? DEFAULT_ZOOM),
@@ -45,9 +46,14 @@ export const resolveRenderOptions = (options: RenderOptions = {}): ResolvedRende
   onIssue: options.onIssue,
 });
 
-const clear = (node: HTMLElement): void => {
-  while (node.firstChild !== null) node.removeChild(node.firstChild);
-};
+const NO_PAGES: ReadonlySet<number> = new Set();
+
+interface PaintedSheet {
+  readonly page: PageFragment;
+  readonly element: HTMLElement;
+  readonly left: number;
+  readonly top: number;
+}
 
 const clearRoot = (target: HTMLElement, className: string): void => {
   for (const existing of Array.from(target.children)) {
@@ -56,18 +62,21 @@ const clearRoot = (target: HTMLElement, className: string): void => {
 };
 
 const paintDefault = (
-  result: LayoutResult,
+  initial: LayoutResult,
   target: HTMLElement,
   options: ResolvedRenderOptions,
 ): RenderedDocument => {
+  let result = initial;
   const registry = options.renderers ?? createRendererRegistry();
   const renderOptions: ResolvedRenderOptions =
     options.renderers === undefined ? { ...options, renderers: registry } : options;
-  const images = createImageRegistry({
-    images: options.images,
-    imageProvider: options.imageProvider,
-    onIssue: options.onIssue,
-  });
+  const imageRegistry = (): ImageRegistry =>
+    createImageRegistry({
+      images: options.images,
+      imageProvider: options.imageProvider,
+      onIssue: options.onIssue,
+    });
+  let images = imageRegistry();
   const root = box(options.className);
   stamp(root, {
     [ATTR.root]: '',
@@ -132,25 +141,38 @@ const paintDefault = (
     });
   };
 
-  const paintPages = (scale: PaintScale): void => {
-    clear(pagesLayer);
+  let sheets: PaintedSheet[] = [];
+
+  const paintPages = (scale: PaintScale, kept: ReadonlySet<number>): void => {
     const context: PagePaintContext = { result, scale, options: renderOptions, images };
     const gapBase = renderOptions.viewMode === 'print' || renderOptions.viewMode === 'read'
       ? renderOptions.pageGapPx
       : 0;
     const gapPx = options.zoomMode === 'transform' ? gapBase : gapBase * zoom;
-    const pages: RenderedPage[] = [];
+    const next: PaintedSheet[] = [];
     let layerWidth = 0;
     let layerBottom = 0;
     result.pages.forEach((page, index) => {
       const left = scale.px(page.origin.x);
       const top = scale.px(page.origin.y) + gapPx * index;
-      const sheet = paintPageSheet(pagesLayer, page, { left, top }, context);
-      pages.push({ index: page.index, element: sheet });
+      const previous = sheets[index];
+      let element: HTMLElement;
+      if (previous !== undefined && kept.has(index)) {
+        element = previous.element;
+        if (previous.left !== left || previous.top !== top) {
+          applyStyle(element, { left: formatPx(left), top: formatPx(top) });
+        }
+      } else {
+        element = paintPageSheet(pagesLayer, page, { left, top }, context);
+        if (previous !== undefined) pagesLayer.replaceChild(element, previous.element);
+      }
+      next.push({ page, element, left, top });
       layerWidth = Math.max(layerWidth, left + scale.px(page.page.width));
       layerBottom = Math.max(layerBottom, top + scale.px(page.page.height));
     });
-    renderedPages = pages;
+    for (const extra of sheets.slice(next.length)) extra.element.remove();
+    sheets = next;
+    renderedPages = next.map((sheet) => ({ index: sheet.page.index, element: sheet.element }));
     layerWidthPx = layerWidth;
     layerHeightPx = layerBottom;
     applyStyle(pagesLayer, {
@@ -158,6 +180,23 @@ const paintDefault = (
       height: formatPx(layerHeightPx),
     });
     sizeSurface();
+  };
+
+  const currentScale = (): PaintScale =>
+    paintScale(options.zoomMode === 'transform' ? DEFAULT_ZOOM : zoom);
+
+  const update = (next: LayoutResult): void => {
+    const reusable =
+      !options.detectDivergence &&
+      !registry.hasOverlays() &&
+      images.issues.length === 0;
+    const kept = reusable ? next.unchangedSince(result) : NO_PAGES;
+    result = next;
+    if (!reusable) images = imageRegistry();
+    root.setAttribute(ATTR.version, String(next.version));
+    root.setAttribute(ATTR.hash, next.documentHash);
+    paintPages(currentScale(), kept);
+    runDivergenceCheck();
   };
 
   const settleFonts = (report: DivergenceReport): void => {
@@ -190,13 +229,13 @@ const paintDefault = (
     scaleLayer.setAttribute(ATTR.zoom, String(next));
     if (options.zoomMode === 'transform') {
       if (firstPaint) {
-        paintPages(paintScale(DEFAULT_ZOOM));
+        paintPages(paintScale(DEFAULT_ZOOM), NO_PAGES);
         painted = true;
       }
       applyStyle(scaleLayer, { transform: `scale(${next})` });
       sizeSurface();
     } else {
-      paintPages(paintScale(next));
+      paintPages(paintScale(next), NO_PAGES);
       painted = true;
     }
     runDivergenceCheck();
@@ -205,7 +244,9 @@ const paintDefault = (
   handle = {
     root,
     surface,
-    result,
+    get result(): LayoutResult {
+      return result;
+    },
     get zoom(): number {
       return zoom;
     },
@@ -213,11 +254,14 @@ const paintDefault = (
     get pages(): readonly RenderedPage[] {
       return renderedPages;
     },
-    issues: images.issues,
+    get issues(): readonly RenderIssue[] {
+      return images.issues;
+    },
     get divergence(): DivergenceReport | undefined {
       return latestReport;
     },
     setZoom,
+    update,
     pageOf: (index) => renderedPages.find((page) => page.index === index),
     destroy: () => {
       root.remove();

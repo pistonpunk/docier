@@ -12,7 +12,7 @@ import type { Relationship } from '../ooxml/relationships.js';
 import type { DocumentModel, Story } from '../model/index.js';
 import { Paragraph, childElements, storyKindForPartName, wAttr } from '../model/index.js';
 import type { PositionIndex, ParagraphSpan } from './positions.js';
-import { blockText, buildPositionIndex, withParagraphs } from './positions.js';
+import { buildPositionIndex, spanText, withParagraphs } from './positions.js';
 import type { SlotContainer } from './containers.js';
 import {
   collectContainers,
@@ -616,7 +616,7 @@ export const createEditSession = (
     index = withParagraphs(index, paragraphs);
     const slots: ParagraphSlot[] = [];
     for (const entry of paired.entries) {
-      const span = entry.span;
+      const span = paragraphs[entry.span.index] ?? entry.span;
       slots.push({
         element: entry.element,
         index: slots.length,
@@ -738,7 +738,7 @@ export const createEditSession = (
       for (const slot of slots()) {
         if ((slot.end as number) <= (range.start as number)) continue;
         if ((slot.start as number) >= (range.end as number)) break;
-        const body = blockText(slot.span);
+        const body = spanText(slot.span);
         const from = Math.max(0, (range.start as number) - (slot.start as number));
         const to = Math.min(body.length, Math.max(from, (range.end as number) - (slot.start as number)));
         parts.push(body.slice(from, to));
