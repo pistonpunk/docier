@@ -30,6 +30,9 @@ export type { PdfErrorCode, PdfErrorOptions } from './errors.js';
 export { DEFAULT_PDF_DATE, DEFAULT_XMP_DATE, toPdfDate, toXmpDate } from './metadata.js';
 export { PDF_LIBRARY_NAME, PDF_VERSION, DEFAULT_PRODUCER } from './options.js';
 
+export type { DocxToPdfOptions, DocxToPdfResult } from './file.js';
+export { docxToPdf } from './file.js';
+
 export const renderPdf = async (
   result: LayoutResult,
   options: PdfOptions = {},

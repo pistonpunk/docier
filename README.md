@@ -107,6 +107,14 @@ import { exportPdf } from 'docier-web/pdf'
 const { bytes, losses } = await exportPdf(editor.layout, { pdfa: 'a-2b' })
 ```
 
+To turn a `.docx` file into a PDF without opening an editor, give it the bytes and a font library:
+
+```ts
+import { docxToPdf } from 'docier-web/pdf'
+
+const { bytes, pages, losses } = await docxToPdf(docx, { fonts })
+```
+
 The exporter renders the same computed layout the screen renders. It does not re-run layout, re-measure
 text, or consult the document for any position. That is what makes the screen and the printed page agree
 rather than approximately agree. Glyph advances come from the same font measurement the layout used, and

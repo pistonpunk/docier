@@ -1,6 +1,6 @@
 import type { DocPos, DocRange, LayoutOptions, LayoutResult } from '../layout/index.js';
 import { docPos, layoutDocument } from '../layout/index.js';
-import type { FontWanted } from '../fonts/index.js';
+import { createFontSurvey } from '../fonts/used.js';
 import type { Mp } from '../units/index.js';
 import { fromCssPx, mp } from '../units/index.js';
 import type { XmlNode } from '../ooxml/xml/index.js';
@@ -1280,25 +1280,12 @@ export const createEditor = (
     kindOf: (key) => (book.entryOf(key)?.type === 'image' ? 'image' : 'field'),
   };
 
-  let fontsSettled = new Set<string>();
-
-  const newFontsIn = (layout: LayoutResult): readonly FontWanted[] => {
-    const found: FontWanted[] = [];
-    for (const { family, requestedFamily, bold, italic } of layout.paint) {
-      for (const name of new Set([family, requestedFamily])) {
-        const key = `${name}|${String(bold)}|${String(italic)}`;
-        if (fontsSettled.has(key)) continue;
-        fontsSettled.add(key);
-        found.push({ family: name, bold, italic });
-      }
-    }
-    return found;
-  };
+  let newFontsIn = createFontSurvey();
 
   const prepareFonts = async (loaded: DocumentModel): Promise<void> => {
     const library = settings.layout.fonts;
     if (library === undefined) return;
-    fontsSettled = new Set();
+    newFontsIn = createFontSurvey();
     await library.load([]);
     await library.load(newFontsIn(layoutDocument(loaded, layoutOptions())));
   };
