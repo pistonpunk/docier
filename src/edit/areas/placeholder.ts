@@ -59,7 +59,7 @@ const renameSelected = (host: AreaHost, key: string): boolean => {
 const insertSpec: AreaSpec<InsertPlaceholderArgs> = {
   id: 'docier.command.placeholder.insert',
   label: 'Insert placeholder',
-  category: 'token',
+  category: 'placeholder',
   permissions: ['insertToken'],
   enabledIn: hasKey,
   reason: () => NEEDS_KEY,
@@ -90,7 +90,7 @@ const insertSpec: AreaSpec<InsertPlaceholderArgs> = {
 const replaceSpec: AreaSpec<KeyArgs> = {
   id: 'docier.command.placeholder.replace',
   label: 'Replace placeholder',
-  category: 'token',
+  category: 'placeholder',
   permissions: ['editToken'],
   enabledIn: (host, args) => hasKey(host, args) && chipAt(host.session, host.selection) !== undefined,
   reason: () => NO_CHIP,
@@ -101,7 +101,7 @@ const replaceSpec: AreaSpec<KeyArgs> = {
 const formatSpec: AreaSpec<PlaceholderFormat> = {
   id: 'docier.command.placeholder.setFormat',
   label: 'Placeholder format',
-  category: 'token',
+  category: 'placeholder',
   permissions: ['editToken'],
   enabledIn: (host) => chipAt(host.session, host.selection) !== undefined,
   reason: () => NO_CHIP,
@@ -124,7 +124,7 @@ const stepSpec = (direction: 1 | -1): AreaSpec<StepArgs> => {
   return {
     id: `docier.command.placeholder.${direction === 1 ? 'next' : 'previous'}`,
     label: direction === 1 ? 'Next placeholder' : 'Previous placeholder',
-    category: 'token',
+    category: 'placeholder',
     layer: 'chrome',
     chrome: true,
     undoable: false,
@@ -147,7 +147,7 @@ const stepSpec = (direction: 1 | -1): AreaSpec<StepArgs> => {
 const blockSpec = (kind: BlockKind): AreaSpec<KeyArgs> => ({
   id: `docier.command.placeholder.${kind === 'loop' ? 'repeat' : 'condition'}`,
   label: kind === 'loop' ? 'Repeat for each' : 'Show only when',
-  category: 'token',
+  category: 'placeholder',
   permissions: ['insertToken'],
   enabledIn: hasKey,
   reason: () => NEEDS_KEY,
@@ -167,7 +167,7 @@ const blockIdOf = (host: AreaHost, args: BlockArgs | undefined): number | undefi
 const setBlockSpec: AreaSpec<BlockArgs> = {
   id: 'docier.command.placeholder.setBlock',
   label: 'Change repeated or conditional part',
-  category: 'token',
+  category: 'placeholder',
   permissions: ['editToken'],
   enabledIn: (host, args) => hasKey(host, args) && blockIdOf(host, args) !== undefined,
   reason: () => NO_BLOCK,
@@ -186,7 +186,7 @@ const setBlockSpec: AreaSpec<BlockArgs> = {
 const removeBlockSpec: AreaSpec<BlockArgs> = {
   id: 'docier.command.placeholder.removeBlock',
   label: 'Remove repeat or condition',
-  category: 'token',
+  category: 'placeholder',
   permissions: ['editToken'],
   enabledIn: (host, args) => blockIdOf(host, args) !== undefined,
   reason: () => NO_BLOCK,

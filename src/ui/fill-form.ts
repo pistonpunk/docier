@@ -36,10 +36,11 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
       inputs.get(empty?.key ?? '')?.focus();
     },
   });
+  const head = el('div', { class: 'dx-fill-head' }, progress, nextMissing);
   const element = el(
     'div',
     { class: 'dx-fill' },
-    el('div', { class: 'dx-fill-head' }, progress, nextMissing),
+    head,
     track,
     body,
   );
@@ -57,6 +58,8 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
   };
   const status = (): void => {
     const filled = fields.filter((entry) => hasValue(valueOf(entry.key))).length;
+    head.hidden = fields.length === 0;
+    track.hidden = fields.length === 0;
     setText(progress, ui.t('filledOf', { filled, total: fields.length }));
     track.style.setProperty('--done', `${String(fields.length === 0 ? 100 : (filled / fields.length) * 100)}%`);
     nextMissing.hidden = filled === fields.length;

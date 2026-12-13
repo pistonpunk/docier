@@ -1,5 +1,6 @@
 import type { Ui } from './context.js';
 import type { MenuEntry } from './menu.js';
+import { watchSize } from './dom.js';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
@@ -68,9 +69,7 @@ export const createView = (ui: Ui, startFitted: boolean): ViewControls => {
     if (wanted !== undefined) apply(Math.floor(wanted * 100) / 100);
   };
 
-  const observer = new ResizeObserver(refit);
-  observer.observe(root);
-  ui.onDispose(() => observer.disconnect());
+  ui.onDispose(watchSize(root, refit));
   let width: number | undefined;
   ui.onUpdate((look) => {
     if (look?.page?.width === width) return;

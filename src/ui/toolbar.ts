@@ -10,7 +10,7 @@ import { openLinkEditor } from './link.js';
 import { openListPanel } from './dialogs/list.js';
 import { openParagraphPanel } from './dialogs/paragraph.js';
 import { styleChoices, styleMenu } from './styles-menu.js';
-import { el, setPressed, setText, toggleAttribute } from './dom.js';
+import { el, setPressed, setText, toggleAttribute, watchSize } from './dom.js';
 import { icon } from './icons.js';
 import type { IconName } from './icons.js';
 import { chooseImage } from './image.js';
@@ -432,7 +432,7 @@ export const createToolbar = (ui: Ui, hooks: ToolbarHooks): Toolbar => {
       : [
           group(
             'placeholder',
-            8,
+            11,
             button({
               icon: 'placeholder',
               label: ui.t('insertPlaceholder'),
@@ -489,9 +489,7 @@ export const createToolbar = (ui: Ui, hooks: ToolbarHooks): Toolbar => {
     for (const entry of groups) if (spilled.has(entry)) spill.append(entry.node);
     more.hidden = spilled.size === 0;
   };
-  const observer = new ResizeObserver(fit);
-  observer.observe(element);
-  ui.onDispose(() => observer.disconnect());
+  ui.onDispose(watchSize(element, fit));
   void document.fonts?.ready.then(fit);
 
   element.addEventListener('keydown', (event) => {

@@ -10,6 +10,8 @@ export type { FontFaceSpec, FontMeasurerOptions } from './measure/index.js';
 export { createFontMeasurer } from './measure/index.js';
 
 export { createEditor, editorHandleFor } from './api/editor.js';
+export { createBlankDocument } from './api/blank.js';
+export type { BlankDocumentOptions } from './api/blank.js';
 export { packageImageProvider } from './api/package-images.js';
 export type { EditorHandle, EditorMountOptions } from './api/editor.js';
 

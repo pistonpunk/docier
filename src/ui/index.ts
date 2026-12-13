@@ -20,7 +20,9 @@ import type { StringKey } from './strings.js';
 import { injectStyles } from './stylesheet.js';
 import { attachSuggestions } from './suggestions.js';
 import { createToolbar } from './toolbar.js';
+import { createTableGrips } from './table-grips.js';
 import { attachTooltips } from './tooltip.js';
+import { setDecimalSeparator } from './units.js';
 import type { LengthUnit } from './units.js';
 import { createView } from './view.js';
 
@@ -76,6 +78,7 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
   const mode = options.mode ?? (handle.config.tokenization.enabled ? 'template' : 'document');
   const editing = mode === 'document' || mode === 'template';
   const language = languageOf(options.language);
+  setDecimalSeparator(language === 'en' ? '.' : ',');
   if (options.styles !== 'none') injectStyles(document);
 
   const { root: page } = handle;
@@ -191,7 +194,7 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
   stage.append(page);
   if (rulers !== undefined) stage.append(rulers.guide);
   if (editing) {
-    stage.append(createFloating(ui, dock));
+    stage.append(createTableGrips(ui, stage), createFloating(ui, dock));
     attachContextMenu(ui);
     if (mode === 'template') attachSuggestions(ui, root);
   }

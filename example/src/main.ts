@@ -1,6 +1,6 @@
 import './styles.css';
 
-import { createEditor, packageImageProvider } from 'docier';
+import { createBlankDocument, createEditor, packageImageProvider } from 'docier';
 import { mountInterface } from 'docier/ui';
 import type { InterfaceHandle, InterfaceMode } from 'docier/ui';
 import { demoCatalogue } from './template.js';
@@ -467,6 +467,27 @@ window.addEventListener('unhandledrejection', (event) => {
   });
 });
 
-(window as unknown as { docierDemo?: unknown }).docierDemo = { handle, chrome, measurer, plan };
+const pdfBytes = async (): Promise<Uint8Array> => {
+  const { layout, document: source } = handle;
+  if (layout === undefined || source === undefined) throw new Error('no document');
+  const result = await exportPdf(layout, {
+    imageProvider: await packageImageProvider(source),
+    fontProvider: plan.provider,
+    measurer,
+    fontMissing: 'fallback',
+  });
+  return result.bytes;
+};
 
-await fetchInto('sample.docx', 'sample.docx');
+(window as unknown as { docierDemo?: unknown }).docierDemo = {
+  handle,
+  chrome,
+  measurer,
+  plan,
+  blank: (body?: string) => createBlankDocument(body === undefined ? {} : { body }),
+  pdf: pdfBytes,
+};
+
+if (query.has('blank')) await loadBytes(createBlankDocument(), 'new document');
+else await fetchInto('sample.docx', 'sample.docx');
+document.documentElement.setAttribute('data-ready', '');

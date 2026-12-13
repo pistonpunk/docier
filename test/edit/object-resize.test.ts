@@ -5,8 +5,8 @@ import { DrawingContent } from '../../src/model/index.js';
 import { serializeXmlNode } from '../../src/ooxml/xml/index.js';
 import type { XmlElement } from '../../src/ooxml/xml/index.js';
 import { ATTR } from '../../src/render/dom.js';
-import { mountChrome } from '../../src/ui/chrome.js';
-import type { ChromeHandle } from '../../src/ui/chrome.js';
+import { mountInterface } from '../../src/ui/index.js';
+import type { InterfaceHandle } from '../../src/ui/index.js';
 import type { DocPos, Rect } from '../../src/layout/index.js';
 import { MP_PER_TWIP, mp, toCssPx } from '../../src/units/index.js';
 import { caretGeometryOf } from '../../src/edit/caret.js';
@@ -227,12 +227,12 @@ const commitsOf = (handle: EditorHandle): string[] => {
   return seen;
 };
 
-const chromeInstances: ChromeHandle[] = [];
+const chromeInstances: InterfaceHandle[] = [];
 
-const chromeOf = async (spec: DocxSpec): Promise<{ handle: EditorHandle; chrome: ChromeHandle }> => {
+const chromeOf = async (spec: DocxSpec): Promise<{ handle: EditorHandle; chrome: InterfaceHandle }> => {
   const model = await openModel(spec);
   const handle = track(createEditor(mountPoint(), undefined, { document: model }));
-  const chrome = mountChrome(handle, { mode: 'full' });
+  const chrome = mountInterface(handle);
   chromeInstances.push(chrome);
   return { handle, chrome };
 };
@@ -798,17 +798,23 @@ describe('right-clicking inside a selection', () => {
       clientY: point.y,
     });
     block.dispatchEvent(menu);
-    expect(String(chrome.store.get().surface)).toBe('text');
 
-    const cut = document.querySelector<HTMLElement>('[data-docier-id="ctx:text:cut"]');
-    expect(cut).not.toBeNull();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const cut = [...chrome.root.querySelectorAll<HTMLElement>('.dx-menu-item')].find(
+      (item) => item.querySelector('.dx-menu-text')?.textContent === 'Cut',
+    );
+    expect(cut).toBeDefined();
+    const asked: string[] = [];
+    Object.assign(document, {
+      execCommand: (name: string) => {
+        asked.push(name);
+        return true;
+      },
+    });
     cut?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(fired).toContain('docier.command.clipboard.cut');
-    expect(handle.selection.anchor).toBe(handle.selection.focus);
+    expect(asked).toEqual(['cut']);
+    expect([handle.selection.anchor, handle.selection.focus]).toEqual([start, end]);
   });
 
   it('moves the caret when the right-click lands outside the selection', async () => {

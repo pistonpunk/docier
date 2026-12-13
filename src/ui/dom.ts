@@ -56,3 +56,10 @@ export const raise = (host: HTMLElement, element: HTMLElement): void => {
   host.append(element);
   (element as Partial<HTMLElement>).showPopover?.call(element);
 };
+
+export const watchSize = (node: Element, changed: () => void): (() => void) => {
+  if (typeof ResizeObserver === 'undefined') return () => undefined;
+  const observer = new ResizeObserver(changed);
+  observer.observe(node);
+  return () => observer.disconnect();
+};

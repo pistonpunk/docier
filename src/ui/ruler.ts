@@ -1,7 +1,7 @@
 import type { LivePreview } from '../api/editor.js';
 import type { EditorLook } from '../edit/state.js';
 import type { Ui } from './context.js';
-import { el, setText, toggleAttribute } from './dom.js';
+import { el, setText, toggleAttribute, watchSize } from './dom.js';
 import { lengthText, numberText } from './units.js';
 import type { LengthUnit } from './units.js';
 import type { ViewControls } from './view.js';
@@ -395,8 +395,7 @@ export const createRulers = (
     });
   };
   root.addEventListener('scroll', schedule, { passive: true });
-  const observer = new ResizeObserver(schedule);
-  observer.observe(root);
+  ui.onDispose(watchSize(root, schedule));
   ui.onUpdate(draw);
   view.onChange(() => {
     draw();
@@ -404,7 +403,6 @@ export const createRulers = (
   });
   ui.onDispose(() => {
     root.removeEventListener('scroll', schedule);
-    observer.disconnect();
     if (frame !== undefined) cancelAnimationFrame(frame);
   });
   return { horizontal: across.element, vertical: down.element, corner, guide };

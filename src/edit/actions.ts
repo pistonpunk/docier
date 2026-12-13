@@ -1,3 +1,4 @@
+import { clearObjectSelection, findObjectBox, objectSelectionOf } from './objects.js';
 import type { DocPos, DocRange } from '../layout/index.js';
 import { docPos } from '../layout/index.js';
 import type { LayoutInvalidation, TextRange } from '../api/types.js';
@@ -535,6 +536,13 @@ export const moveCaret = (
 ): ActionResult => {
   const selection = host.selection;
   const index = host.session.index;
+  const held = objectSelectionOf(host.session);
+  const object = held === undefined || extend ? undefined : findObjectBox(host.session, held);
+  if (object !== undefined) {
+    const at = direction.endsWith('left') ? object.range.start : object.range.end;
+    clearObjectSelection(host.session);
+    return selectionAction(caretSelection(at, direction.endsWith('left') ? 'downstream' : 'upstream'), 'set');
+  }
   const next =
     direction === 'character-left'
       ? moveCharacter(index, selection, 'left', { extend })

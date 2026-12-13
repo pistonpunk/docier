@@ -323,7 +323,8 @@ export const attachInput = (host: InputHost): InputHandle => {
       caret.hide();
       return;
     }
-    const visible = isCollapsed(host.selection) && selectedObject() === undefined;
+    const visible =
+      host.editable && isCollapsed(host.selection) && selectedObject() === undefined;
     if (visible) caret.show(placed.box, placed.italic);
     else caret.hide();
     styleOf(field, {
@@ -726,7 +727,12 @@ export const attachInput = (host: InputHost): InputHandle => {
     });
   };
 
-  const dragEdge = (event: PointerEvent, edge: TableEdge, located: LocatedPoint): void => {
+  const dragEdge = (
+    event: PointerEvent,
+    edge: TableEdge,
+    located: LocatedPoint,
+    click: () => void,
+  ): void => {
     const at = anchorPointOf(edge);
     const session = host.session;
     if (at === undefined || session === undefined) return;
@@ -764,6 +770,7 @@ export const attachInput = (host: InputHost): InputHandle => {
       end: (_point, cancelled) => {
         host.root.removeAttribute('data-docier-dragging');
         if (cancelled && moved) run('history.undo');
+        if (!cancelled && !moved) click();
       },
     });
   };
@@ -989,7 +996,10 @@ export const attachInput = (host: InputHost): InputHandle => {
     const edge = primary && count === 1 ? edgeAt(located) : undefined;
     if (edge !== undefined) {
       dropObject();
-      dragEdge(event, edge, located);
+      dragEdge(event, edge, located, () => {
+        const at = hitIn(located);
+        if (at !== undefined) run('selection.setCaret', { pos: at.pos, page: at.page });
+      });
       return;
     }
     const hit = hitIn(located);
@@ -1224,7 +1234,8 @@ export const attachInput = (host: InputHost): InputHandle => {
       refresh();
       return;
     }
-    if (action.movement === true || action.command.includes('.edit.')) dropObject();
+    const steps = /selection\.move(Left|Right)$/.test(action.command) && !event.shiftKey;
+    if ((action.movement === true && !steps) || action.command.includes('.edit.')) dropObject();
     run(action.command, action.args);
   });
 

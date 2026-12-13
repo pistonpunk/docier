@@ -926,6 +926,9 @@ export const createEditor = (
     get typingChanged(): boolean {
       return typingTouched;
     },
+    get selectionMoved(): boolean {
+      return pending !== undefined && !selectionEquals(pending, selection);
+    },
     commit: (transaction: CommandTransaction, info: CommitInfo): CommitResult => {
       if (joinedTransactions.has(transaction)) {
         joinedTransactions.delete(transaction);

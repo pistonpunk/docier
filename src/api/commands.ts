@@ -75,6 +75,7 @@ export interface CommandEnvironment {
   ): CommandContext<A>;
   begin(commandId: CommandId, invalidation: LayoutInvalidation | undefined): CommandTransaction;
   readonly typingChanged: boolean;
+  readonly selectionMoved: boolean;
   commit(transaction: CommandTransaction, info: CommitInfo): CommitResult;
   rollback(transaction: CommandTransaction): void;
   permissionBlock(definition: CommandDefinition<never, unknown>): PermissionBlock | undefined;
@@ -209,7 +210,7 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
       const undoable = options?.transaction?.undoable ?? definition.undoable ?? true;
       const noop =
         muted ||
-        (!transaction.changed && !env.typingChanged && layer !== 'chrome' && undoable);
+        (!transaction.changed && !env.typingChanged && !env.selectionMoved && layer !== 'chrome' && undoable);
       const committed = env.commit(transaction, {
         commandId: commandIdOf(id),
         noop,

@@ -7,7 +7,7 @@ import { button, setEnabled, togglePopup } from './controls.js';
 import { openImagePanel } from './dialogs/image.js';
 import { openPageNumbers, openRegionOptions } from './dialogs/region.js';
 import { openSplitCells, openTableBorders, openTablePanel } from './dialogs/table.js';
-import { el, setText } from './dom.js';
+import { el, setText, watchSize } from './dom.js';
 import { replaceImage } from './image.js';
 import { openLinkEditor } from './link.js';
 import { openMenu } from './menu.js';
@@ -284,8 +284,7 @@ export const createFloating = (ui: Ui, dock: HTMLElement): HTMLElement => {
     });
   };
   root.addEventListener('scroll', schedule, { passive: true });
-  const observer = new ResizeObserver(schedule);
-  observer.observe(root);
+  ui.onDispose(watchSize(root, schedule));
 
   const onBlock = (event: Event): void => {
     const { id } = (event as CustomEvent<{ readonly id: number }>).detail;
@@ -299,7 +298,6 @@ export const createFloating = (ui: Ui, dock: HTMLElement): HTMLElement => {
   ui.onDispose(() => {
     root.removeEventListener('scroll', schedule);
     root.removeEventListener(BLOCK_EVENT, onBlock);
-    observer.disconnect();
     release();
     if (frame !== undefined) cancelAnimationFrame(frame);
   });

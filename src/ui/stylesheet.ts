@@ -248,6 +248,11 @@ textarea.dx-input{height:auto;min-height:64px;padding:6px 8px;resize:vertical}
 .dx-stage .docier-editor-surface{display:flex;justify-content:center;width:max-content;min-width:100%;padding:20px 16px 48px}
 .dx-root[data-painting] .docier-editor{cursor:copy}
 .dx-floats{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+.dx-cell-grips{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:3}
+.dx-cell-grip{position:absolute;left:0;top:0;border-radius:3px;background:var(--dx-press);pointer-events:auto;cursor:pointer}
+.dx-cell-grip:hover{background:var(--dx-accent)}
+.dx-cell-plus{position:absolute;left:0;top:0;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:var(--dx-accent);color:var(--dx-on-accent)!important;pointer-events:auto;cursor:pointer}
+.dx-cell-line{position:absolute;left:0;top:0;background:var(--dx-accent)}
 .dx-float{position:absolute;left:0;top:0;display:flex;align-items:center;gap:1px;max-width:calc(100% - 12px);overflow-x:auto;scrollbar-width:none;padding:3px;border:1px solid var(--dx-line);border-radius:9px;background:var(--dx-surface);box-shadow:0 3px 14px rgba(20,24,20,.14);pointer-events:auto}
 .dx-bar-line{flex:none;width:1px;height:18px;margin:0 4px;background:var(--dx-line)}
 .dx-region-name{padding:0 8px;font-weight:600;white-space:nowrap}
@@ -309,6 +314,7 @@ textarea.dx-input{height:auto;min-height:64px;padding:6px 8px;resize:vertical}
   .dx-side{position:absolute;inset:0 0 0 auto;width:min(320px,100%);z-index:7;box-shadow:var(--dx-shadow)}
   .dx-side-left{inset:0 auto 0 0}
   .dx-root[data-ruler] .dx-center{grid-template:0 1fr/0 1fr}
+  .dx-toolbar .dx-accent .dx-button-text{display:none}
   .dx-font-select{width:104px}.dx-style-select{width:96px}
 }
 @media (pointer:coarse){

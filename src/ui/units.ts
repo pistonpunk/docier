@@ -28,8 +28,14 @@ export const readLength = (text: string, unit: LengthUnit): number | undefined =
   return value === undefined || named === undefined ? undefined : Math.round(value * TWIPS[named]);
 };
 
+let separator = '.';
+
+export const setDecimalSeparator = (mark: '.' | ','): void => {
+  separator = mark;
+};
+
 export const numberText = (value: number, digits = 2): string =>
-  String(Number(value.toFixed(digits)));
+  String(Number(value.toFixed(digits))).replace('.', separator);
 
 export const inUnit = (twips: number, unit: LengthUnit): number =>
   Number((twips / TWIPS[unit]).toFixed(DIGITS[unit]));

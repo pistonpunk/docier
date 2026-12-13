@@ -42,8 +42,8 @@ class FakeTransfer {
     return this.text === '' ? ['Files'] : ['text/plain', 'Files'];
   }
 
-  getData(): string {
-    return this.text;
+  getData(type: string): string {
+    return type === 'text/plain' ? this.text : '';
   }
 
   setData(): boolean {

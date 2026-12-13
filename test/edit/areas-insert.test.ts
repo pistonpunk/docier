@@ -177,7 +177,7 @@ describe('insert.link', () => {
     expect(await resultOf(handle, 'insert.link')).toEqual({
       status: 'blocked',
       code: 'INAPPLICABLE',
-      reason: 'Enter a web or e-mail address',
+      reason: 'Type a web address or an email address',
     });
     expect(hyperlinkRelationships(handle)).toEqual([]);
   });

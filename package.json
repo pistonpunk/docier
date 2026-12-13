@@ -66,6 +66,7 @@
     "typecheck:test": "tsc -p tsconfig.test.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "playwright test",
     "fixtures": "DOCIER_EMIT_FIXTURES=1 vitest run test/corpus.test.ts",
     "clean": "rm -rf dist tsconfig.tsbuildinfo tsconfig.test.tsbuildinfo"
   },
@@ -76,6 +77,7 @@
     "fflate": "^0.8.3"
   },
   "devDependencies": {
+    "@playwright/test": "1.64.0",
     "@types/node": "^22.20.2",
     "jsdom": "^26.1.0",
     "typescript": "^5.9.3",
