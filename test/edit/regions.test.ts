@@ -642,17 +642,20 @@ describe('what a region refuses', () => {
     expect(reasonOf(handle, 'docier.command.insert.closeHeaderFooter')).toContain('not in a header');
   });
 
-  it('reports that a region lays out no table to insert one into', async () => {
-    const handle = await editorOf({ header: paragraphText('Head') });
+  it('puts a table in the header and lays it out on every page', async () => {
+    const handle = await editorOf({ header: paragraphText('Head'), fillers: 25 });
     await run(handle, 'insert.header');
+    await run(handle, 'insert.table', { rows: 1, columns: 2 });
+    await run(handle, 'edit.insertText', { text: 'logo' });
 
-    expect(handle.commands.isEnabled('docier.command.insert.table')).toBe(false);
-    expect(reasonOf(handle, 'docier.command.insert.table')).toContain('no table inside a header');
-    expect(sessionOf(handle).model.story(HEADER_ID)?.element.children.map((child) => child.kind === 'element' ? child.localName : '')).toEqual(['p']);
+    expect(slotTexts(handle, HEADER_ID)).toContain('logo');
+    const pages = handle.layout!.pages;
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) expect(page.header?.tables.length).toBe(1);
 
-    await run(handle, 'insert.closeHeaderFooter');
-    await run(handle, 'selection.setCaret', { pos: 0 });
-    expect(handle.commands.isEnabled('docier.command.insert.table')).toBe(true);
+    await run(handle, 'history.undo');
+    await run(handle, 'history.undo');
+    expect(slotTexts(handle, HEADER_ID)).toEqual(['Head']);
   });
 });
 

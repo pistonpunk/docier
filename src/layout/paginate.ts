@@ -126,8 +126,6 @@ const sumHeights = (lines: readonly LaidLine[], from: number, to: number): Mp =>
   return mp(total);
 };
 
-// an alignment puts the table against an edge of the frame it is anchored to,
-// and an offset puts it a distance inside that edge
 const alignedPosition = (
   frame: Rect,
   align: TableAlign | undefined,
@@ -310,8 +308,6 @@ export const paginateFlow = (
     },
   };
 
-  // a floating table is placed against the page or the margin rather than in the
-  // flow, so the text after it starts where it would have without it
   const flowFloatingTable = (
     tableHost: TableFlowHost,
     table: PreparedTable,

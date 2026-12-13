@@ -58,6 +58,17 @@ export const tableRowsOf = (context: ModelContext, table: XmlElement): readonly 
   return rows;
 };
 
+const cellsUnder = (parent: XmlElement): readonly XmlElement[] => {
+  const cells: XmlElement[] = [];
+  for (const child of childElements(parent)) {
+    if (isWElement(child, 'tc')) cells.push(child);
+    else if (isWElement(child, 'sdt') || isWElement(child, 'sdtContent')) {
+      cells.push(...cellsUnder(child));
+    }
+  }
+  return cells;
+};
+
 export class TableCell extends BlockNode {
   readonly blockKind = 'tableCell' as const;
   private readonly context: ModelContext;
@@ -147,9 +158,7 @@ export class TableRow extends BlockNode {
   }
 
   cells(): readonly TableCell[] {
-    return childElements(this.element)
-      .filter((child) => isWElement(child, 'tc'))
-      .map((child) => this.context.view(child, (id, element) => new TableCell(id, element, this.context)));
+    return cellsUnder(this.element).map((child) => this.context.view(child, (id, element) => new TableCell(id, element, this.context)));
   }
 
   get gridBefore(): number {

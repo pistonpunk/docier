@@ -80,8 +80,8 @@ describe('small capitals', () => {
 
 describe('soft hyphens', () => {
   it('renders the hyphen glyph when the break is taken', async () => {
-    const result = await layoutOf(bodyOf(paragraphText(`${'a'.repeat(8)}${SH}extraordinary`)));
-    expect(lineTexts(result)).toEqual(['aaaaaaaa-', 'extraordinary']);
+    const result = await layoutOf(bodyOf(paragraphText(`${'a'.repeat(8)}${SH}ordinary`)));
+    expect(lineTexts(result)).toEqual(['aaaaaaaa-', 'ordinary']);
     expect(lineWidths(result)[0]).toBe(43330);
     expect(result.pages[0]?.blocks[0]?.lines[0]?.runs[0]?.source).toEqual({ start: 0, end: 9 });
   });

@@ -148,8 +148,6 @@ export const runsOfPlaced = (placed: readonly PlacedAtom[], base = 0): readonly 
     const previous = runs[runs.length - 1];
     const object: ObjectPlacement | undefined = atom.object;
     if (previous !== undefined && sameRun(previous, atom, base)) {
-      // the atoms of a run are not always in ascending x: a right to left line
-      // places them in descending order, so the run box is their union
       const left = Math.min(previous.x as number, item.x as number);
       const right = Math.max(
         (previous.x as number) + (previous.width as number),

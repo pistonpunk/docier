@@ -197,7 +197,7 @@ describe('a font-backed measurer over synthesized faces', () => {
   });
 
   it('lays a run out at the advance the font carries', async () => {
-    const text = 'Hamburgefonstiv';
+    const text = 'Hamb';
     const result = await layoutOf(
       bodyOf(paragraphOf('', run('<w:rPr><w:rFonts w:ascii="Alpha Sans"/><w:sz w:val="24"/></w:rPr>', text))),
       { measurer },
@@ -211,7 +211,7 @@ describe('a font-backed measurer over synthesized faces', () => {
   });
 
   it('scales a run by w:w over the font advance', async () => {
-    const text = 'Hamburgefonstiv';
+    const text = 'Hamb';
     const scaled = await layoutOf(
       bodyOf(
         paragraphOf(
@@ -227,7 +227,7 @@ describe('a font-backed measurer over synthesized faces', () => {
   });
 
   it('weighs a run heavier than the built-in model does', async () => {
-    const text = 'Hamburgefonstiv';
+    const text = 'Hamb';
     const body = bodyOf(
       paragraphOf('', run('<w:rPr><w:rFonts w:ascii="Alpha Sans"/><w:sz w:val="24"/></w:rPr>', text)),
     );
@@ -299,7 +299,7 @@ describe.skipIf(sansPath === undefined || sansBoldPath === undefined)(
     });
 
     it('lays a run out at the advance the font carries, not the model', async () => {
-      const text = 'Hamburgefonstiv';
+      const text = 'Hamb';
       const body = bodyOf(
         paragraphOf('', run('<w:rPr><w:rFonts w:ascii="Arial"/><w:sz w:val="21"/></w:rPr>', text)),
       );

@@ -193,7 +193,7 @@ describe('nested tables', () => {
     const inner = table(
       `${FIXED(400)}${BORDERS}${NO_CELL_MARGINS}`,
       grid([250, 250]),
-      [row('', twoCells(para('aa')))],
+      [row('', twoCells(para('a')))],
     );
     const result = await layoutOf(
       bodyOf(

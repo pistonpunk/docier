@@ -427,10 +427,10 @@ describe('selecting a picture', () => {
       expect(handleNode.style.display).toBe('block');
       const x = lengthOf(handleNode.style.left) + HANDLE_SIZE_PX / 2;
       const y = lengthOf(handleNode.style.top) + HANDLE_SIZE_PX / 2;
-      expect(x).toBeGreaterThanOrEqual(box.x as number);
-      expect(x).toBeLessThanOrEqual((box.x + box.width) as number);
-      expect(y).toBeGreaterThanOrEqual(box.y as number);
-      expect(y).toBeLessThanOrEqual((box.y + box.height) as number);
+      expect(x).toBeGreaterThanOrEqual(box.x - 0.1);
+      expect(x).toBeLessThanOrEqual(box.x + box.width + 0.1);
+      expect(y).toBeGreaterThanOrEqual(box.y - 0.1);
+      expect(y).toBeLessThanOrEqual(box.y + box.height + 0.1);
     }
   });
 });

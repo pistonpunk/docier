@@ -233,7 +233,7 @@ describe('layout divergence detection', () => {
 
   it('counts what it could not check instead of guessing', async () => {
     const tabbed =
-      '<w:pPr><w:tabs><w:tab w:val="left" w:pos="1000"/></w:tabs></w:pPr>' +
+      '<w:pPr><w:tabs><w:tab w:val="left" w:pos="700"/></w:tabs></w:pPr>' +
       '<w:r><w:t xml:space="preserve">aa</w:t><w:tab/><w:t xml:space="preserve">bb</w:t></w:r>';
     const result = await layoutOf(bodyOf(`<w:p>${tabbed}</w:p>`));
     const target = host();

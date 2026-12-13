@@ -266,6 +266,24 @@ const neighbourAt = (row: IngestedRow, column: number): IngestedCell | undefined
   return undefined;
 };
 
+const mergeEndOf = (table: IngestedTable, rowIndex: number, cell: IngestedCell): number => {
+  let end = rowIndex;
+  for (let at = rowIndex + 1; at < table.rows.length; at += 1) {
+    const row = table.rows[at];
+    const next = row === undefined ? undefined : neighbourAt(row, cell.gridStart);
+    if (next?.merge !== 'continue' || next.gridStart !== cell.gridStart) break;
+    end = at;
+  }
+  return end;
+};
+
+const continuesMerge = (table: IngestedTable, rowIndex: number, cell: IngestedCell): boolean => {
+  if (cell.merge !== 'continue') return false;
+  const row = table.rows[rowIndex - 1];
+  const above = row === undefined ? undefined : neighbourAt(row, cell.gridStart);
+  return above !== undefined && above.merge !== 'none' && above.gridStart === cell.gridStart;
+};
+
 const borderSetOfCell = (
   table: IngestedTable,
   rowIndex: number,
@@ -275,7 +293,8 @@ const borderSetOfCell = (
   const row = table.rows[rowIndex];
   if (row === undefined) return EMPTY_BORDERS;
   const aboveRow = rowIndex > 0 ? table.rows[rowIndex - 1] : undefined;
-  const belowRow = table.rows[rowIndex + 1];
+  const lastRow = cell.merge === 'none' ? rowIndex : mergeEndOf(table, rowIndex, cell);
+  const belowRow = table.rows[lastRow + 1];
   const above = aboveRow === undefined ? undefined : neighbourAt(aboveRow, cell.gridStart);
   const below = belowRow === undefined ? undefined : neighbourAt(belowRow, cell.gridStart);
   const left = row.cells[cellIndex - 1];
@@ -284,12 +303,18 @@ const borderSetOfCell = (
   const endColumn = cell.gridStart + cell.gridSpan;
   const tableTop = rowIndex === 0 ? table.borders.top : table.borders.insideH;
   const tableBottom =
-    rowIndex === table.rows.length - 1 ? table.borders.bottom : table.borders.insideH;
+    lastRow === table.rows.length - 1 ? table.borders.bottom : table.borders.insideH;
+  const endCell =
+    lastRow === rowIndex ? cell : neighbourAt(table.rows[lastRow] ?? row, cell.gridStart) ?? cell;
+  const continued = continuesMerge(table, rowIndex, cell);
   const tableLeft = cell.gridStart === 0 ? table.borders.left : table.borders.insideV;
   const tableRight = endColumn >= table.columnCount ? table.borders.right : table.borders.insideV;
   return {
-    top: resolveEdge(tableTop, above?.borders.bottom, own.top),
-    bottom: resolveEdge(tableBottom, below?.borders.top, own.bottom),
+    top: continued ? undefined : resolveEdge(tableTop, above?.borders.bottom, own.top),
+    bottom:
+      continued && lastRow > rowIndex
+        ? undefined
+        : resolveEdge(tableBottom, below?.borders.top, endCell.borders.bottom ?? own.bottom),
     left: resolveEdge(tableLeft, left?.borders.right, own.left),
     right: resolveEdge(tableRight, right?.borders.left, own.right),
   };
@@ -374,9 +399,6 @@ const buildCell = (
 
   const rotation: CellRotation =
     cell.textDirection === 'tbRl' ? 'tbRl' : cell.textDirection === 'btLr' ? 'btLr' : 'none';
-  // a rotated cell runs its text down the cell rather than across it, so the
-  // line is as long as the cell is tall; a cell whose height is not declared has
-  // no line length to wrap against, and Word lays such text out unwrapped
   const lineWidth = rotation === 'none' ? contentWidth : mp(ROTATED_LINE_WIDTH_MP);
 
   let advance = 0;
@@ -461,7 +483,7 @@ const buildCell = (
     merge: cell.merge,
     margins: cell.margins,
     borders,
-    shading: cell.shading,
+    shading: continuesMerge(table, rowIndex, cell) ? undefined : cell.shading,
     verticalAlign: cell.verticalAlign,
     boxX,
     boxWidth,

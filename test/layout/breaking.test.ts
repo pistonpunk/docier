@@ -32,12 +32,11 @@ describe('greedy line breaking', () => {
     expect(lineWidths(result)).toEqual([CONTENT_WIDTH_MP, CONTENT_WIDTH_MP]);
   });
 
-  it('leaves a column-overflowing word whole on its own line', async () => {
+  it('breaks a word wider than the column where it runs out of room', async () => {
     const long = 'b'.repeat(20);
     const result = await layoutOf(bodyOf(paragraphText(`aaaa ${long} aaaa`)));
-    expect(lineTexts(result)).toEqual(['aaaa', long, 'aaaa']);
-    expect(lineWidths(result)).toEqual([20000, 100000, 20000]);
-    expect(lineWidths(result)[1]).toBeGreaterThan(CONTENT_WIDTH_MP);
+    expect(lineTexts(result)).toEqual(['aaaa', 'b'.repeat(10), 'b'.repeat(10), 'aaaa']);
+    expect(lineWidths(result)).toEqual([20000, CONTENT_WIDTH_MP, CONTENT_WIDTH_MP, 20000]);
   });
 
   it('trims trailing collapsible spaces from a line', async () => {
@@ -54,12 +53,12 @@ describe('greedy line breaking', () => {
     expect(lineWidths(result)).toEqual([47500]);
   });
 
-  it('does not break inside a word split across runs', async () => {
+  it('keeps a word split across runs together when it fits a line', async () => {
     const result = await layoutOf(
-      bodyOf(wrap(`${run('', 'a'.repeat(10))}${run('', 'b'.repeat(10))}${run('', ' cccc')}`)),
+      bodyOf(wrap(`${run('', 'cccc ')}${run('', 'a'.repeat(5))}${run('', 'b'.repeat(5))}`)),
     );
-    expect(lineTexts(result)).toEqual(['aaaaaaaaaabbbbbbbbbb', 'cccc']);
-    expect(lineWidths(result)[0]).toBe(100000);
+    expect(lineTexts(result)).toEqual(['cccc', 'aaaaabbbbb']);
+    expect(lineWidths(result)[1]).toBe(50000);
   });
 
   it('breaks at a soft hyphen and renders the hyphen', async () => {
@@ -77,20 +76,17 @@ describe('greedy line breaking', () => {
     expect(lineTexts(result)).toEqual(['aaaaaaaaaa', 'bbbbbbbbbb']);
   });
 
-  it('never breaks at a non breaking space', async () => {
-    const result = await layoutOf(
-      bodyOf(paragraphText(`aaaa aaaa aaaa`)),
-    );
-    expect(lineTexts(result)).toEqual(['aaaa aaaa aaaa']);
-    expect(lineWidths(result)).toEqual([65000]);
+  it('moves words joined by a non breaking space to the next line together', async () => {
+    const result = await layoutOf(bodyOf(paragraphText(`bbbb aaaa\u00a0aaaa`)));
+    expect(lineTexts(result)).toEqual(['bbbb', 'aaaa\u00a0aaaa']);
   });
 
   it('breaks at an ordinary hyphen', async () => {
     const result = await layoutOf(
-      bodyOf(paragraphText(`${'a'.repeat(10)}-${'b'.repeat(10)}`)),
+      bodyOf(paragraphText(`${'a'.repeat(8)}-${'b'.repeat(10)}`)),
     );
-    expect(lineTexts(result)).toEqual(['aaaaaaaaaa-', 'bbbbbbbbbb']);
-    expect(lineWidths(result)[0]).toBe(53330);
+    expect(lineTexts(result)).toEqual(['aaaaaaaa-', 'bbbbbbbbbb']);
+    expect(lineWidths(result)[0]).toBe(43330);
   });
 
   it('advances a tab to the next default stop', async () => {
@@ -217,11 +213,11 @@ describe('greedy line breaking', () => {
     expect(lineTexts(result)).toEqual(['aaaa', 'bbbb']);
   });
 
-  it('breaks an unbreakable overlong word only at the next opportunity', async () => {
+  it('fills each line with an overlong word and starts the next word on its own line', async () => {
     const long = 'c'.repeat(30);
     const result = await layoutOf(bodyOf(paragraphText(`${long} aaaa`)));
-    expect(lineTexts(result)).toEqual([long, 'aaaa']);
-    expect(lineWidths(result)).toEqual([150000, 20000]);
+    expect(lineTexts(result)).toEqual(['c'.repeat(10), 'c'.repeat(10), 'c'.repeat(10), 'aaaa']);
+    expect(lineWidths(result)).toEqual([50000, 50000, 50000, 20000]);
   });
 
   it('indents the first line and keeps subsequent lines flush', async () => {

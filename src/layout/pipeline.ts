@@ -102,8 +102,6 @@ const dedupe = (diagnostics: readonly LayoutDiagnostic[]): readonly LayoutDiagno
 
 const DEFAULT_FLOAT_GAP = mp(9000);
 
-// the character grid's pitch is the normal font's pitch plus the delta the
-// document declares, which is in 4096ths of a point
 const CHAR_SPACE_DIVISOR = 4096;
 
 const normalSizeOf = (
@@ -178,7 +176,6 @@ export const layoutDocument = (
   const cache = persistent ?? new LayoutCache();
   const measurer = options.measurer ?? sharedMeasurer();
   const defaultFontFamily = options.defaultFontFamily ?? measurer.fallbackFamily;
-  // the grid's character pitch is measured against the normal style's size
   const normalSize = normalSizeOf(model, defaultFontFamily, themeResolutionOf(model));
   const defaultTabStop = options.defaultTabStop ?? tabStopTwips(model);
   const defaultTabStopMp: Mp = twipToMp(defaultTabStop);
@@ -677,8 +674,6 @@ export const layoutDocument = (
         }
       }
     }
-    // a floating table is a float like any anchored object: the text beside it
-    // wraps rather than being written over
     const floatingById = new Map(
       tablePrepare.tables
         .filter((table) => table.floating !== undefined)
@@ -714,8 +709,6 @@ export const layoutDocument = (
         const centre = mp(entry.left + (entry.right - entry.left) / 2);
         const side: 'left' | 'right' = centre <= boxCentre ? 'left' : 'right';
         const position = floatingById.get(id);
-        // the distance the document asks for is the one on the side the text is
-        // on, and Word's default is 180 twips
         const gap =
           position === undefined
             ? DEFAULT_FLOAT_GAP

@@ -63,7 +63,7 @@ describe('column geometry', () => {
 describe('a two column section', () => {
   const body = (paragraphs: number): string => {
     const filler = Array.from({ length: paragraphs }, (_value, index) =>
-      paragraphText(`paragraph ${String(index)}`),
+      paragraphText(`p ${String(index)}`),
     ).join('');
     return `${filler}${COLUMNED(2)}`;
   };

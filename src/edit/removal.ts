@@ -73,8 +73,7 @@ export const clearCells = (session: EditSession, block: CellBlock): DocPos | und
 
 export const removeTable = (session: EditSession, block: CellBlock): DocPos | undefined => {
   const table = block.table.element;
-  const start = slotsWithin(session, new Set(block.cells.map((entry) => entry.cell.element)))[0]
-    ?.start;
+  const start = slotsWithin(session, new Set([table]))[0]?.start;
   const container = table.parent;
   detach(table);
   if (container !== undefined) {

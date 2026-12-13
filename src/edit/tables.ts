@@ -1,6 +1,6 @@
 import type { Twip } from '../units/index.js';
 import { twip } from '../units/index.js';
-import type { DocumentModel, Table, TableRow } from '../model/index.js';
+import type { DocumentModel, Table } from '../model/index.js';
 import {
   Table as TableClass,
   childElements,
@@ -19,6 +19,7 @@ export const MAX_TABLE_DIMENSION = 63;
 export const DEFAULT_TABLE_ROWS = 3;
 export const DEFAULT_TABLE_COLUMNS = 3;
 export const DEFAULT_CELL_MARGIN_TWIPS = 108;
+export const DEFAULT_CELL_PADDING_TWIPS = 72;
 
 export interface TableShape {
   readonly rows: number;
@@ -101,9 +102,9 @@ export const createTableElement = (owner: XmlElement, shape: TableShape): XmlEle
     twip(widths.reduce((sum, value) => sum + value, 0)),
   );
   const margins = createChild(properties, 'tblCellMar');
-  for (const side of ['top', 'start', 'left', 'bottom', 'end', 'right']) {
+  for (const side of ['top', 'left', 'bottom', 'right']) {
     const margin = createChild(margins, side);
-    setWAttr(margin, 'w', String(side === 'top' || side === 'bottom' ? 0 : DEFAULT_CELL_MARGIN_TWIPS));
+    setWAttr(margin, 'w', String(side === 'top' || side === 'bottom' ? DEFAULT_CELL_PADDING_TWIPS : DEFAULT_CELL_MARGIN_TWIPS));
   }
   const borders = createChild(properties, 'tblBorders');
   for (const side of ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']) {
@@ -136,13 +137,6 @@ export const insertBlockAfter = (
   parent.selfClosing = false;
 };
 
-export const removeBlock = (model: DocumentModel, element: XmlElement): void => {
-  const parent = element.parent;
-  if (parent !== undefined) parent.children = parent.children.filter((child) => child !== element);
-  element.parent = undefined;
-  model.context.forgetSubtree(element);
-};
-
 export const insertParagraphAt = (parent: XmlElement, index: number): XmlElement => {
   const paragraph = createWElement(parent, 'p');
   paragraph.parent = parent;
@@ -150,55 +144,4 @@ export const insertParagraphAt = (parent: XmlElement, index: number): XmlElement
   parent.children.splice(at, 0, paragraph);
   parent.selfClosing = false;
   return paragraph;
-};
-
-export const fitCellsToGrid = (table: Table): void => {
-  const widths = table.columnWidths;
-  if (widths.length === 0 || widths.every((width) => width === undefined)) return;
-  for (const row of table.rows()) {
-    for (const span of row.cellSpans()) {
-      let total = 0;
-      let known = 0;
-      for (let index = span.start; index < span.start + span.span; index += 1) {
-        const width = widths[index];
-        if (width === undefined) continue;
-        total += width;
-        known += 1;
-      }
-      if (known === 0) continue;
-      const properties = span.cell.properties;
-      properties.ensure();
-      properties.width.type = 'dxa';
-      properties.width.twips = twip(total);
-    }
-  }
-};
-
-export const insertRowAt = (table: Table, index: number): TableRow => {
-  const row = table.insertRow(index);
-  fitCellsToGrid(table);
-  return row;
-};
-
-export const insertColumnAt = (table: Table, index: number): void => {
-  table.insertColumn(index);
-  fitCellsToGrid(table);
-};
-
-export const splitVerticalMerge = (table: Table, rowIndex: number, columnIndex: number): boolean => {
-  const rows = table.rows();
-  const start = rows[rowIndex];
-  const first = start === undefined ? undefined : start.spanAt(columnIndex)?.cell;
-  if (first === undefined || !first.isVerticalRestart) return false;
-  let changed = false;
-  for (let index = rowIndex + 1; index < rows.length; index += 1) {
-    const row = rows[index];
-    const cell = row === undefined ? undefined : row.spanAt(columnIndex)?.cell;
-    if (cell === undefined || !cell.isVerticalContinuation) break;
-    cell.properties.verticalMerge.remove();
-    cell.ensureBlock();
-    changed = true;
-  }
-  if (changed) first.properties.verticalMerge.remove();
-  return changed;
 };

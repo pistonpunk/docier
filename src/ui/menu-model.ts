@@ -951,12 +951,6 @@ export const TABLE_TAB: UiTab = {
         button({ labelKey: 'ui.menu.insertRowsBelow', id: 'ctx:table:rowsBelow', command: command('table.insertRowsBelow') }),
         button({ labelKey: 'ui.menu.insertColumnsLeft', id: 'ctx:table:colsLeft', command: command('table.insertColumnsLeft') }),
         button({ labelKey: 'ui.menu.insertColumnsRight', id: 'ctx:table:colsRight', command: command('table.insertColumnsRight') }),
-        button({
-          labelKey: 'ui.menu.insertCellsRight',
-          id: 'ctx:table:insertCells',
-          command: command('table.insertCells'),
-          args: { direction: 'right' },
-        }),
       ],
     },
     {
@@ -984,25 +978,6 @@ export const TABLE_TAB: UiTab = {
           command: command('table.sort'),
           keytip: 'SO',
         }),
-        menu('ui.menu.formula', [
-          ...(
-            [
-              ['=SUM(ABOVE)', 'ui.formula.sumAbove'],
-              ['=SUM(LEFT)', 'ui.formula.sumLeft'],
-              ['=AVERAGE(ABOVE)', 'ui.formula.averageAbove'],
-              ['=COUNT(ABOVE)', 'ui.formula.countAbove'],
-              ['=MAX(ABOVE)', 'ui.formula.maxAbove'],
-              ['=MIN(ABOVE)', 'ui.formula.minAbove'],
-            ] as const
-          ).map(([expression, labelKey]) =>
-            button({
-              labelKey,
-              id: `formula:${expression}`,
-              command: command('table.formula'),
-              args: { expression },
-            }),
-          ),
-        ]),
       ],
     },
     {
@@ -1094,26 +1069,11 @@ const paragraphSubmenu = (prefix: string): UiNode =>
     button({ labelKey: 'ui.control.indentDecrease', id: `${prefix}:ind-`, command: command('format.decreaseIndent'), action: 'setIndent', actionArgs: { deltaTwips: -720, target: 'left' } }),
   ]);
 
-const CELL_ALIGNMENTS: readonly { readonly name: string; readonly labelKey: string }[] = [
-  { name: 'TopLeft', labelKey: 'ui.menu.cellAlignTopLeft' },
-  { name: 'TopCenter', labelKey: 'ui.menu.cellAlignTopCentre' },
-  { name: 'TopRight', labelKey: 'ui.menu.cellAlignTopRight' },
-  { name: 'CenterLeft', labelKey: 'ui.menu.cellAlignMiddleLeft' },
-  { name: 'CenterCenter', labelKey: 'ui.menu.cellAlignMiddle' },
-  { name: 'CenterRight', labelKey: 'ui.menu.cellAlignMiddleRight' },
-  { name: 'BottomLeft', labelKey: 'ui.menu.cellAlignBottomLeft' },
-  { name: 'BottomCenter', labelKey: 'ui.menu.cellAlignBottomCentre' },
-  { name: 'BottomRight', labelKey: 'ui.menu.cellAlignBottomRight' },
+const CELL_ALIGNMENT_ITEMS = (): readonly UiNode[] => [
+  toggle({ labelKey: 'ui.menu.cellAlignTop', id: 'ctx:table2:alignTop', command: command('table.alignTop') }),
+  toggle({ labelKey: 'ui.menu.cellAlignMiddle', id: 'ctx:table2:alignMiddle', command: command('table.alignCenter') }),
+  toggle({ labelKey: 'ui.menu.cellAlignBottom', id: 'ctx:table2:alignBottom', command: command('table.alignBottom') }),
 ];
-
-const CELL_ALIGNMENT_ITEMS = (): readonly UiNode[] =>
-  CELL_ALIGNMENTS.map((alignment) =>
-    toggle({
-      labelKey: alignment.labelKey,
-      id: `ctx:table2:align${alignment.name}`,
-      command: command(`table.cellAlign${alignment.name}`),
-    }),
-  );
 
 export const ALL_RIBBON_TABS: readonly UiTab[] = [...RIBBON_TABS, TABLE_TAB, PICTURE_TAB];
 
@@ -1145,7 +1105,6 @@ export const CONTEXT_MENUS: Readonly<Record<ContextSurface, readonly UiNode[]>> 
       button({ labelKey: 'ui.menu.insertColumnsLeft', id: 'ctx:table2:colsLeft', command: command('table.insertColumnsLeft') }),
       button({ labelKey: 'ui.menu.insertColumnsRight', id: 'ctx:table2:colsRight', command: command('table.insertColumnsRight') }),
     ]),
-    button({ labelKey: 'ui.menu.insertCells', id: 'ctx:table2:insertCells', command: command('table.insertCells'), keytip: 'IC' }),
     separator('ctx:table:sep0'),
     menu('ui.menu.delete', [
       button({ labelKey: 'ui.menu.deleteRows', id: 'ctx:table2:deleteRows', command: command('table.deleteRow'), keytip: 'DR' }),
@@ -1181,7 +1140,6 @@ export const CONTEXT_MENUS: Readonly<Record<ContextSurface, readonly UiNode[]>> 
     button({ labelKey: 'ui.menu.textDirection', id: 'ctx:table2:textDirection', command: command('table.setTextDirection'), keytip: 'TD' }),
     separator('ctx:table:sep4'),
     button({ labelKey: 'ui.menu.sort', id: 'ctx:table2:sort', command: command('table.sort'), keytip: 'SO' }),
-    button({ labelKey: 'ui.menu.formula', id: 'ctx:table2:formula', command: command('table.formula'), keytip: 'FM' }),
     toggle({ labelKey: 'ui.menu.repeatHeaderRows', id: 'ctx:table2:repeatHeader', command: command('table.repeatHeaderRows'), keytip: 'RH' }),
     separator('ctx:table:sep5'),
     button({

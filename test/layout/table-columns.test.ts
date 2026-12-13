@@ -30,7 +30,7 @@ describe('table column resolution', () => {
   it('scales a fixed grid to the declared table width', async () => {
     const result = await layoutOf(
       bodyOf(
-        table(FIXED(1000), grid([250, 750]), oneRow([cell('', para('aa')), cell('', para('aa'))])),
+        table(FIXED(1000), grid([250, 750]), oneRow([cell('', para('')), cell('', para('aa'))])),
       ),
     );
     const fragment = tableOn(result, 0);
@@ -177,7 +177,7 @@ describe('table column resolution', () => {
         table(
           `${FIXED(600)}<w:jc w:val="center"/>`,
           grid([300, 300]),
-          oneRow([cell('', para('aa')), cell('', para('aa'))]),
+          oneRow([cell('', para('')), cell('', para(''))]),
         ),
       ),
     );
@@ -193,7 +193,7 @@ describe('table column resolution', () => {
         table(
           `${FIXED(600)}<w:tblInd w:w="200" w:type="dxa"/>`,
           grid([300, 300]),
-          oneRow([cell('', para('aa')), cell('', para('aa'))]),
+          oneRow([cell('', para('')), cell('', para(''))]),
         ),
       ),
     );

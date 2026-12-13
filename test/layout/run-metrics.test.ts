@@ -32,9 +32,10 @@ describe('the resolved vertical shift of a run', () => {
       ),
     );
     const line = firstLine(result);
+    const second = result.pages[0]?.blocks[0]?.lines[1];
     expect(runOfText(line, 'up')?.shift).toBe(SUPERSCRIPT_SHIFT);
     expect(runOfText(line, 'down')?.shift).toBe(SUBSCRIPT_SHIFT);
-    expect(runOfText(line, 'moved')?.shift).toBe(POSITION_60_HALF_POINTS);
+    expect(runOfText(second, 'moved')?.shift).toBe(POSITION_60_HALF_POINTS);
     expect(runOfText(line, 'ab')?.shift).toBe(0);
   });
 

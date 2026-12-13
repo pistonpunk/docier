@@ -136,9 +136,6 @@ const horizontalAnchorOf = (raw: string | undefined): 'page' | 'margin' =>
 const verticalAnchorOf = (raw: string | undefined): 'page' | 'margin' =>
   raw === 'page' ? 'page' : 'margin';
 
-// a floating table is positioned against the page or the margin, either by an
-// offset or by an alignment, which this slice keeps as a negative offset from
-// the right or the bottom edge for the painter to resolve
 const floatingPositionOf = (properties: TableProperties): TablePosition | undefined => {
   if (properties.floating === undefined) return undefined;
   const offsetX = properties.floatingOffsetX;

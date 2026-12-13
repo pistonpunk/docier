@@ -262,6 +262,10 @@ export class TableRowProperties {
     return this.prop('gridBefore').integer;
   }
 
+  set gridBefore(to: number | undefined) {
+    this.prop('gridBefore').integer = to;
+  }
+
   get gridAfter(): number | undefined {
     return this.prop('gridAfter').integer;
   }

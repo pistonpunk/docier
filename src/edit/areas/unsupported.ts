@@ -131,34 +131,6 @@ const REFUSALS: readonly Refusal[] = [
       'This build has no format painter: it would have to hold a character format independently of the selection, and nothing in the editing layer carries one between edits',
   },
   {
-    id: 'docier.command.table.distributeRows',
-    label: 'Distribute rows evenly',
-    category: 'table',
-    reason:
-      'Even row heights need a height for the selection as a whole, and this build has no row selection to measure one against',
-  },
-  {
-    id: 'docier.command.table.selectRow',
-    label: 'Select row',
-    category: 'table',
-    reason:
-      'A row spans several cell containers and no edit command accepts a range crossing one, so selecting a row would leave a selection that swallows every keystroke',
-  },
-  {
-    id: 'docier.command.table.selectColumn',
-    label: 'Select column',
-    category: 'table',
-    reason:
-      'A column spans several cell containers and no edit command accepts a range crossing one, so selecting a column would leave a selection that swallows every keystroke',
-  },
-  {
-    id: 'docier.command.table.selectTable',
-    label: 'Select table',
-    category: 'table',
-    reason:
-      'A table spans several cell containers and no edit command accepts a range crossing one, so selecting it would leave a selection that swallows every keystroke',
-  },
-  {
     id: 'docier.command.table.setTextDirection',
     label: 'Text direction',
     category: 'table',

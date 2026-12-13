@@ -18,6 +18,7 @@ import {
 } from './object-resize.js';
 import type { ObjectBox } from './objects.js';
 import { clearObjectSelection, findObjectBox, objectBoxAt, objectSelectionOf } from './objects.js';
+import { tableIndentOf } from './areas/table-format.js';
 import { cellTrailOf } from './scope.js';
 import type { EditSelection } from './selection.js';
 import { isCollapsed, rangeAsDocRange } from './selection.js';
@@ -573,6 +574,10 @@ export const attachInput = (host: InputHost): InputHandle => {
     if (at === undefined || session === undefined) return;
     const anchor = hitAt(session.index, located.page.fragment, at, activeStory())?.pos;
     if (anchor === undefined) return;
+    const inner = session.resolve(anchor)?.slot;
+    const trail = inner === undefined ? [] : cellTrailOf(inner.element);
+    const element = trail[trail.length - 1]?.table;
+    const indent = element === undefined ? 0 : tableIndentOf(element);
     gestures += 1;
     const zoom = host.zoom === 0 ? 1 : host.zoom;
     host.root.setAttribute('data-docier-dragging', edge.kind);
@@ -582,8 +587,9 @@ export const attachInput = (host: InputHost): InputHandle => {
         const delta = point.x - event.clientX;
         if (!moved && Math.abs(delta) < 2) return;
         moved = true;
-        const next = resizeColumns(edge, delta, zoom, located.page.fragment);
-        run('table.resize', { anchor, ...next, from: edge.table.box.x }, inGesture('table'));
+        const { widths, indentDelta } = resizeColumns(edge, delta, zoom, located.page.fragment);
+        const shifted = indentDelta === 0 ? {} : { indentTwips: indent + indentDelta };
+        run('table.resize', { anchor, widths, ...shifted }, inGesture('table'));
         return;
       }
       const delta = point.y - event.clientY;

@@ -99,7 +99,6 @@ const paintDefault = (
   applyStyle(surface, {
     position: 'relative',
     'background-color': options.surfaceBackground,
-    cursor: 'text',
   });
 
   const scaleLayer = box('docier-scale-layer');

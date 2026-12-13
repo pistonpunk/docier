@@ -83,14 +83,22 @@ export const borderHalf = (edge: BorderEdge | undefined): Mp =>
 export const borderWidth = (edge: BorderEdge | undefined): Mp =>
   edge === undefined ? mp(0) : edge.width;
 
+const CLEARED_EDGE: BorderEdge = {
+  style: 'single',
+  width: mp(0),
+  color: undefined,
+  space: undefined,
+};
+
+const CLEARED: ReadonlySet<string> = new Set(['nil', 'none']);
+
 export const resolveEdge = (
   tableEdge: BorderEdge | undefined,
   neighbourEdge: BorderEdge | undefined,
   ownEdge: BorderEdge | undefined,
 ): BorderEdge | undefined => {
-  if (ownEdge !== undefined) return resolveBorder(neighbourEdge, ownEdge);
-  if (neighbourEdge !== undefined) return neighbourEdge;
-  return tableEdge;
+  const edge = resolveBorder(neighbourEdge, ownEdge) ?? tableEdge;
+  return edge === undefined || edge.width === 0 ? undefined : edge;
 };
 
 export const shadingOfElement = (element: XmlElement | undefined): Shading | undefined => {
@@ -139,11 +147,24 @@ const declaredEdge = (
   return undefined;
 };
 
+const cellEdge = (
+  resolved: ResolvedTableProperties,
+  names: readonly string[],
+): BorderEdge | undefined => {
+  const edge = declaredEdge(resolved, 'tcBorders', names);
+  if (edge !== undefined) return edge;
+  const cleared = names.some((name) => {
+    const element = resolved.element(['tcBorders', name]);
+    return element !== undefined && CLEARED.has(wAttr(element, 'val') ?? '');
+  });
+  return cleared ? CLEARED_EDGE : undefined;
+};
+
 export const cellBordersOf = (resolved: ResolvedTableProperties): BorderSet => ({
-  top: declaredEdge(resolved, 'tcBorders', ['top']),
-  right: declaredEdge(resolved, 'tcBorders', ['right', 'end']),
-  bottom: declaredEdge(resolved, 'tcBorders', ['bottom']),
-  left: declaredEdge(resolved, 'tcBorders', ['left', 'start']),
+  top: cellEdge(resolved, ['top']),
+  right: cellEdge(resolved, ['right', 'end']),
+  bottom: cellEdge(resolved, ['bottom']),
+  left: cellEdge(resolved, ['left', 'start']),
 });
 
 export const tableBordersOf = (resolved: ResolvedTableProperties): TableBorderDeclarations => ({

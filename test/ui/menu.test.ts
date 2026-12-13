@@ -270,7 +270,6 @@ describe('every row a menu can show', () => {
     expect(top).toEqual([
       'ui.menu.insertRows',
       'ui.menu.insertColumns',
-      'ui.menu.insertCells',
       '',
       'ui.menu.delete',
       '',
@@ -288,7 +287,6 @@ describe('every row a menu can show', () => {
       'ui.menu.textDirection',
       '',
       'ui.menu.sort',
-      'ui.menu.formula',
       'ui.menu.repeatHeaderRows',
       '',
       'ui.menu.tableProperties',
@@ -300,7 +298,7 @@ describe('every row a menu can show', () => {
       'ui.menu.deleteTable',
     ]);
     const align = items.find((entry) => entry.labelKey === 'ui.menu.cellAlignment');
-    expect(align?.items?.length).toBe(9);
+    expect(align?.items?.length).toBe(3);
     expect(align?.items?.every((entry) => entry.kind === 'toggle')).toBe(true);
   });
 });

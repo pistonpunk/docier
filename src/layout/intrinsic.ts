@@ -2,6 +2,7 @@ import type { Mp } from '../units/index.js';
 import type { TabStopSpec } from './format.js';
 import { maxMp, mp, roundHalfEven } from '../units/index.js';
 import type { Atom } from './atoms.js';
+import { docPos } from './types.js';
 
 const PERCENT_DENOMINATOR = 100;
 
@@ -139,6 +140,50 @@ export const measureAtom = (atom: Atom): MeasuredAtom => {
   const offsets = positionDependent ? [mp(0)] : scaledOffsets(atom);
   const width = offsets[offsets.length - 1] ?? mp(0);
   return { atom, width, offsets, positionDependent };
+};
+
+const sliceAtom = (atom: Atom, texts: readonly string[], from: number, to: number): Atom => {
+  let start = atom.source.start as number;
+  for (let at = 0; at < from; at += 1) start += atom.lengths[at] ?? 0;
+  let end = start;
+  for (let at = from; at < to; at += 1) end += atom.lengths[at] ?? 0;
+  const last = to >= texts.length;
+  return {
+    ...atom,
+    text: texts.slice(from, to).join(''),
+    units: atom.units.slice(from, to),
+    lengths: atom.lengths.slice(from, to),
+    breakBefore: from === 0 ? atom.breakBefore : true,
+    breakAfter: last ? atom.breakAfter : true,
+    breakHyphen: last ? atom.breakHyphen : false,
+    hyphen: last ? atom.hyphen : undefined,
+    source: { start: docPos(start), end: last ? atom.source.end : docPos(end) },
+  };
+};
+
+export const splitWide = (
+  measured: readonly MeasuredAtom[],
+  limit: Mp,
+): readonly MeasuredAtom[] => {
+  if (limit <= 0) return measured;
+  const tooWide = (item: MeasuredAtom): boolean =>
+    item.width > limit && item.atom.object === undefined && item.atom.kind === 'word';
+  if (!measured.some(tooWide)) return measured;
+  return measured.flatMap((item) => {
+    const texts = Array.from(item.atom.text);
+    const count = item.atom.units.length;
+    if (!tooWide(item) || texts.length !== count || item.atom.lengths.length !== count) return [item];
+    const pieces: MeasuredAtom[] = [];
+    let from = 0;
+    for (let at = 1; at <= count; at += 1) {
+      const start = item.offsets[from] ?? mp(0);
+      const next = item.offsets[at + 1] ?? item.width;
+      if (at < count && next - start <= limit) continue;
+      pieces.push(measureAtom(sliceAtom(item.atom, texts, from, at)));
+      from = at;
+    }
+    return pieces;
+  });
 };
 
 export const measureAtoms = (atoms: readonly Atom[]): readonly MeasuredAtom[] =>

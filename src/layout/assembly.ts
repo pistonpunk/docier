@@ -2,7 +2,7 @@ import type { Mp } from '../units/index.js';
 import { maxMp, mp, roundHalfEven } from '../units/index.js';
 import type { LineBox } from '../measure/index.js';
 import type { MeasuredAtom, MeasureContext } from './intrinsic.js';
-import { measureAtom } from './intrinsic.js';
+import { measureAtom, splitWide } from './intrinsic.js';
 import type { Atom } from './atoms.js';
 import type { BreakLine, LineBand } from './breaking.js';
 import { greedyBreaker } from './breaking.js';
@@ -95,9 +95,10 @@ const sideBandsOf = (
 };
 
 export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[] => {
-  const { measured, format, contentX, contentWidth, numbering } = request;
+  const { format, contentX, contentWidth, numbering } = request;
   const origin = mp(contentX + format.indentStart);
   const available = maxMp(mp(contentWidth - format.indentStart - format.indentEnd), mp(0));
+  const measured = splitWide(request.measured, available);
   const firstLineOrigin =
     numbering === undefined ? mp(origin + format.firstLine) : numbering.textStart;
   const firstLineAvailable = maxMp(

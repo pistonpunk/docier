@@ -244,8 +244,6 @@ export const objectPlacementOf = (
     element,
     (candidate) => isA(candidate) && candidate.localName === 'srcRect',
   );
-  // a group holds the pictures rather than being one, so it claims no
-  // relationship of its own and the first blip it contains is a child's
   const children = groupChildrenOf(element);
   return {
     objectId: objectIdOfDrawing(element, fallbackId),
@@ -276,8 +274,6 @@ const colourOfFill = (element: XmlElement | undefined): string | undefined => {
   return attributeValue(colour, 'val') ?? attributeValue(colour, 'lastClr');
 };
 
-// a preset shape is placed by the layout already: what it adds is the geometry
-// and the paint, which the renderers read from here
 const shapeOf = (element: XmlElement): ObjectShape | undefined => {
   const wsp = descendantIn(
     element,
@@ -302,8 +298,6 @@ const WPG_NAMESPACE = 'http://schemas.microsoft.com/office/word/2010/wordprocess
 const isWpg = (element: XmlElement): boolean =>
   element.uri === WPG_NAMESPACE || element.uri === WPG_NAMESPACE.replace('/2010/', '/2009/');
 
-// a grouped shape is one object holding several: each child sits in the group's
-// own child coordinate space, which the group's transform maps into its box
 const groupChildrenOf = (element: XmlElement): readonly ObjectChild[] => {
   const group = descendantIn(element, (candidate) => isWpg(candidate) && candidate.localName === 'wgp');
   if (group === undefined) return [];

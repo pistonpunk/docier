@@ -365,9 +365,6 @@ export interface ParagraphBlockContext {
   readonly documentGrid?: DocumentGrid | undefined;
 }
 
-// the character grid gives every character a fixed pitch: an East Asian
-// character takes one cell, and a run of others is centred across the cells it
-// needs, so a line holds a fixed number of characters
 const snapAtomsToGrid = (
   measured: readonly MeasuredAtom[],
   pitch: Mp,
@@ -386,8 +383,6 @@ const snapAtomsToGrid = (
     }
     const eastAsian = isEastAsian(item.atom.text);
     if (eastAsian && !item.positionDependent) {
-      // one cell per character, so the glyphs are placed a pitch apart rather
-      // than sharing the width the font gives them
       const count = [...item.atom.text].length;
       if (count > 0) {
         const offsets: Mp[] = [];
@@ -432,8 +427,6 @@ const EAST_ASIAN = /[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/;
 
 const isEastAsian = (text: string): boolean => EAST_ASIAN.test(text);
 
-// a document grid rounds every line up to its pitch, so the text sits on a
-// baseline grid the way Word lays it out
 const snapToGrid = (line: LaidLine, pitch: Mp): LaidLine => {
   const height = line.geometry.height as number;
   const step = pitch as number;

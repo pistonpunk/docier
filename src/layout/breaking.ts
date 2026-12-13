@@ -122,6 +122,10 @@ export const greedyBreaker: Breaker = {
             opportunity = { end: cursor, next: cursor, width: mp(x - origin) };
             opportunityHyphen = false;
           }
+          if (opportunity === undefined && band.available > 0 && atom.object === undefined) {
+            opportunity = { end: cursor, next: cursor, width: mp(x - origin) };
+            opportunityHyphen = false;
+          }
           if (opportunity !== undefined) {
             overflowed = true;
             break;
