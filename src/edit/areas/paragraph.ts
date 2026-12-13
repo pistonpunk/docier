@@ -43,6 +43,7 @@ export interface SpacingArgs {
 }
 
 export interface TabArgs {
+  readonly remove?: boolean | undefined;
   readonly clearAll?: boolean | undefined;
   readonly positionTwips?: number | undefined;
   readonly alignment?: string | undefined;
@@ -306,6 +307,11 @@ const tabsSpec: AreaSpec<TabArgs> = {
       const alignment = args.alignment ?? 'left';
       const leader = args.leader;
       const others = current.filter((stop) => (stop.position as number) !== position);
+      if (args.remove === true) {
+        if (others.length === current.length) return false;
+        tabs.set(others);
+        return true;
+      }
       if (
         others.length === current.length - 1 &&
         current.some((stop) => sameStop(stop, position, alignment, leader))

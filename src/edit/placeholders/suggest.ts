@@ -50,7 +50,10 @@ export const choicesOf = (
   entries.sort((a, b) => order(a) - order(b));
   const choices = entries.map((entry) => choiceOf(book, entry));
   const words = plain(query).split(/\s+/).filter((word) => word !== '');
-  if (words.length === 0) return choices;
+  if (words.length === 0) {
+    const groups = [...new Set(choices.map((choice) => choice.group))];
+    return choices.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));
+  }
   const scored = choices
     .map((choice) => ({ choice, score: scoreOf(choice, words) }))
     .filter((entry) => entry.score > 0);

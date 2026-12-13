@@ -45,6 +45,15 @@ import { lookOf } from '../edit/state.js';
 import type { EditorLook } from '../edit/state.js';
 import { formatOf } from '../edit/copied-format.js';
 import type { CopiedFormat } from '../edit/copied-format.js';
+import { countText, fontsOf, headingsOf, stylesOf } from '../edit/survey.js';
+import type { Heading, StyleSummary, TextCount } from '../edit/survey.js';
+import { backgroundOf } from '../edit/areas/document.js';
+import { tableLinesOf } from '../edit/areas/table-format.js';
+import type { TableLines } from '../edit/areas/table-format.js';
+import { watermarkOf } from '../edit/areas/region.js';
+import type { WatermarkState } from '../edit/areas/region.js';
+import { listLevelStateAt } from '../edit/list.js';
+import type { ListLevelState } from '../edit/list.js';
 import { findAll } from '../edit/find.js';
 import type { FindQuery } from '../edit/find.js';
 import type { Highlights } from '../edit/input.js';
@@ -115,6 +124,11 @@ export interface EditorMountOptions {
   readonly io?: { readonly exportPdf?: (() => void) | undefined } | undefined;
 }
 
+export interface PageLook {
+  readonly background: string | undefined;
+  readonly watermark: WatermarkState | undefined;
+}
+
 export interface LivePreview {
   run(command: string, args?: unknown): Promise<boolean>;
   cancel(): void;
@@ -149,9 +163,19 @@ export interface EditorHandle {
   paragraphIndents(): ParagraphIndents | undefined;
   slotAt(pos: DocPos): ParagraphSlot | undefined;
   focus(): void;
+  readonly focused: boolean;
   readonly placeholders: PlaceholderController;
   look(): EditorLook | undefined;
   copiedFormat(): CopiedFormat | undefined;
+  pageLook(): PageLook | undefined;
+  tableLines(scope: 'table' | 'cell'): TableLines | undefined;
+  listLevel(): ListLevelState | undefined;
+  headings(): readonly Heading[];
+  count(): TextCount | undefined;
+  styles(): readonly StyleSummary[];
+  fonts(): readonly string[];
+  boxesOf(range: DocRange): readonly DOMRect[];
+  textOf(range: DocRange): string;
   find(query: FindQuery): readonly DocRange[];
   highlight(ranges: readonly DocRange[], active?: number): void;
   preview(): LivePreview;
@@ -1014,7 +1038,8 @@ export const createEditor = (
           pages: activeSession.layout.pages.length,
         });
       } else if (selectionMoved) {
-        input?.reveal();
+        if (active.id === 'docier.command.edit.selectAll') input?.refresh();
+        else input?.reveal();
       }
       for (const hook of active.commitHooks) hook();
       return { affectedRanges: active.ranges, invalidation: active.invalidation };
@@ -1381,8 +1406,26 @@ export const createEditor = (
       input?.focus();
     },
     placeholders,
+    get focused(): boolean {
+      return input?.focused ?? false;
+    },
     look: () => (session === undefined ? undefined : lookOf(host)),
     copiedFormat: () => (session === undefined ? undefined : formatOf(host)),
+    tableLines: (scope) => (session === undefined ? undefined : tableLinesOf(host, scope)),
+    pageLook: () =>
+      session === undefined ? undefined : { background: backgroundOf(host), watermark: watermarkOf(host) },
+    listLevel: () => {
+      const slot = session?.resolve(selection.focus)?.slot;
+      return session === undefined || slot === undefined
+        ? undefined
+        : listLevelStateAt(session.model, slot.element);
+    },
+    headings: () => (session === undefined ? [] : headingsOf(session)),
+    count: () => (session === undefined ? undefined : countText(host)),
+    styles: () => (session === undefined ? [] : stylesOf(session)),
+    fonts: () => (session === undefined ? [] : fontsOf(session)),
+    textOf: (range) => session?.textOf(range) ?? '',
+    boxesOf: (range) => input?.boxesOf(range) ?? [],
     find: (query) => (session === undefined ? [] : findAll(session, query)),
     highlight: (ranges, active = -1) => {
       if (ranges.length === 0 && marked.ranges.length === 0) return;

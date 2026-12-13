@@ -1,6 +1,8 @@
 import './styles.css';
 
-import { createEditor, ui, packageImageProvider } from 'docier';
+import { createEditor, packageImageProvider } from 'docier';
+import { mountInterface } from 'docier/ui';
+import type { InterfaceHandle, InterfaceMode } from 'docier/ui';
 import { demoCatalogue } from './template.js';
 import type { Diagnostic, EditorHandle, LayoutEnd } from 'docier';
 import { exportPdf } from 'docier/pdf';
@@ -34,6 +36,7 @@ if (
   throw new Error('the demo shell is missing one of its mount points');
 }
 
+panelRoot.hidden = !checking;
 const panel = createPanel(list, count, panelRoot);
 
 const describe = (error: unknown): string => {
@@ -176,18 +179,20 @@ try {
 
 if (templateMode) handle.placeholders.update({ catalogue: demoCatalogue });
 
-let chrome: ui.ChromeHandle | undefined;
-try {
-  chrome = ui.mountChrome(handle, { mode: 'compact', language: () => navigator.language });
-} catch (error) {
-  panel.add({
-    code: 'mountChrome.failed',
-    severity: 'error',
-    message: 'the chrome did not mount: the ribbon, ruler, menus and status bar are absent',
-    detail: stackOf(error),
-    source: 'ui/chrome.ts',
-  });
-}
+const query = new URLSearchParams(location.search);
+const chrome: InterfaceHandle = mountInterface(handle, {
+  mode: (query.get('mode') ?? (templateMode ? 'template' : 'document')) as InterfaceMode,
+  language: query.get('lang') ?? 'en',
+  theme: query.get('theme') === 'dark' ? 'dark' : 'light',
+  fillable: true,
+  file: {
+    open: () => (fileInput as HTMLInputElement).click(),
+    save: () => void saveDocx(),
+    downloadDocx: () => void saveDocx(),
+    downloadPdf: () => void exportPdfNow(),
+    print: () => void handle.commands.execute('docier.command.doc.print'),
+  },
+});
 
 const emitDiagnostics = (diagnostics: readonly Diagnostic[], source: string): void => {
   for (const diagnostic of diagnostics) {
@@ -460,20 +465,6 @@ window.addEventListener('unhandledrejection', (event) => {
     detail: stackOf(event.reason),
     source: 'window',
   });
-});
-
-panel.add({
-  code: 'demo.ready',
-  severity: 'info',
-  message: `${String(handle.commands.list().length)} commands registered; chrome ${chrome?.mounted === true ? `mounted (${chrome.mode})` : 'NOT mounted'}`,
-  detail: `ui.chrome is a reload key — it is set in the createEditor patch, not in updateConfig(). ${
-    chrome === undefined
-      ? 'The chrome was not mounted.'
-      : chrome.remaining().length === 0
-        ? 'Every slot is claimed.'
-        : `Slots still unclaimed: ${chrome.remaining().join(', ')}`
-  }`,
-  source: 'example/src/main.ts',
 });
 
 (window as unknown as { docierDemo?: unknown }).docierDemo = { handle, chrome, measurer, plan };

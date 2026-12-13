@@ -1,5 +1,5 @@
 import type { DocRange } from '../layout/index.js';
-import type { ResolvedProperties } from '../model/index.js';
+import type { ResolvedProperties, TabStop } from '../model/index.js';
 import { Paragraph, ParagraphProperties, TableCellProperties, TableRowProperties } from '../model/index.js';
 import type { Rect } from '../layout/types.js';
 import { linkStateOf } from './areas/link.js';
@@ -49,6 +49,7 @@ interface ParagraphLook {
   readonly listLevel: number;
   readonly fill: string | undefined;
   readonly border: string;
+  readonly tabs: readonly TabStop[];
 }
 
 export type ParagraphState = Shared<ParagraphLook>;
@@ -70,6 +71,7 @@ export interface TableState {
   readonly columnWidthTwips: number;
   readonly vertical: 'top' | 'center' | 'bottom';
   readonly fill: string | undefined;
+  readonly margins: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number };
   readonly page: number;
   readonly box: Rect | undefined;
 }
@@ -94,7 +96,8 @@ const shared = <T extends object>(entries: readonly T[]): Shared<T> => {
   const out: Record<string, unknown> = { ...(first as Record<string, unknown>) };
   for (const entry of rest) {
     for (const [key, value] of Object.entries(entry)) {
-      if (out[key] !== value) out[key] = undefined;
+      if (out[key] === value || JSON.stringify(out[key]) === JSON.stringify(value)) continue;
+      out[key] = undefined;
     }
   }
   return out as Shared<T>;
@@ -112,7 +115,8 @@ const textStateOf = (host: AreaHost): TextState => {
   const marks: RunMarks[] = [];
   for (const range of ranges) {
     for (const sample of samplesOverRange(model, session, range).slice(0, MAX_SAMPLES)) {
-      const entry = marksFrom(model.resolveRunProperties(sample.paragraph, sample.properties));
+      const found = marksFrom(model.resolveRunProperties(sample.paragraph, sample.properties));
+      const entry = { ...found, color: found.color ?? 'auto', highlight: found.highlight ?? 'none' };
       const key = JSON.stringify(entry);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -171,6 +175,7 @@ const paragraphStateOf = (session: EditSession, host: AreaHost): ParagraphState 
       listLevel: listLevelOf(model, element),
       fill: own.shading.fill,
       border: [...sides].sort().join(','),
+      tabs: own.tabs.list(),
     };
     const key = JSON.stringify(look);
     if (seen.has(key)) continue;
@@ -193,6 +198,8 @@ const placeOf = (
   return { page: at?.index ?? 0, box };
 };
 
+const DEFAULT_SIDE_MARGIN = 108;
+
 const tableStateOf = (host: AreaHost): TableState | undefined => {
   const target = tableTargetOf(host);
   if (target === undefined) return undefined;
@@ -203,6 +210,7 @@ const tableStateOf = (host: AreaHost): TableState | undefined => {
   const owner = element?.parent;
   const row = owner === undefined ? undefined : TableRowProperties.inOwner(owner);
   const { justification } = table.properties;
+  const own = table.properties.margins();
   return {
     rows: grid.rows.length,
     columns: grid.widths.length,
@@ -220,6 +228,12 @@ const tableStateOf = (host: AreaHost): TableState | undefined => {
     columnWidthTwips: grid.widths[block.left] ?? 0,
     vertical: cell?.verticalAlign === 'center' || cell?.verticalAlign === 'bottom' ? cell.verticalAlign : 'top',
     fill: cell?.shading.fill,
+    margins: {
+      top: own.top ?? 0,
+      bottom: own.bottom ?? 0,
+      left: own.left ?? DEFAULT_SIDE_MARGIN,
+      right: own.right ?? DEFAULT_SIDE_MARGIN,
+    },
     ...placeOf(host, block.tableId),
   };
 };

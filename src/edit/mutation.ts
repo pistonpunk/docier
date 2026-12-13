@@ -35,6 +35,7 @@ export interface RunFormatPatch {
   readonly verticalAlign?: 'baseline' | 'superscript' | 'subscript';
   readonly fontFamily?: string;
   readonly sizeHalfPoints?: number;
+  readonly letterSpacingTwips?: number;
   readonly color?: string;
   readonly highlight?: string;
   readonly clear?: boolean;
@@ -710,6 +711,9 @@ export const applyRunPatchToProperties = (properties: XmlElement, patch: RunForm
   if (patch.verticalAlign !== undefined) props.verticalAlign = patch.verticalAlign;
   if (patch.color !== undefined) props.color = patch.color;
   if (patch.highlight !== undefined) props.highlight = patch.highlight;
+  if (patch.letterSpacingTwips !== undefined) {
+    props.characterSpacing = patch.letterSpacingTwips === 0 ? undefined : twip(patch.letterSpacingTwips);
+  }
   if (patch.sizeHalfPoints !== undefined) props.size = patch.sizeHalfPoints as HalfPoint;
   if (patch.fontFamily !== undefined) {
     const fonts = props.fonts;

@@ -1,5 +1,5 @@
 import type { CommandDefinition, LocalizedString } from '../../api/types.js';
-import type { DocPos } from '../../layout/index.js';
+import type { BorderEdge, DocPos } from '../../layout/index.js';
 import type { BorderSide } from '../../model/index.js';
 import {
   TableCellProperties,
@@ -675,3 +675,47 @@ export const tableFormatCommands = (
   areaCommand(host, applyLookSpec),
   ...VERTICAL_ALIGNMENTS.map((vertical) => areaCommand(host, verticalSpec(vertical))),
 ];
+
+export interface TableLines {
+  readonly edges: readonly Exclude<BorderPreset, 'all' | 'outside' | 'inside' | 'none'>[];
+  readonly style: string | undefined;
+  readonly points: number | undefined;
+  readonly color: string | undefined;
+}
+
+export const tableLinesOf = (host: AreaHost, scope: 'table' | 'cell'): TableLines | undefined => {
+  const target = tableTargetOf(host);
+  if (target === undefined) return undefined;
+  const grid = gridFor(host, target);
+  const area =
+    scope === 'cell'
+      ? target.block
+      : { top: 0, left: 0, bottom: grid.rows.length - 1, right: grid.widths.length - 1 };
+  const found = new Map<string, BorderEdge>();
+  for (const fragment of fragmentsOf(host, target.block.tableId)) {
+    for (const row of fragment.rows) {
+      if (row.row < area.top || row.row > area.bottom) continue;
+      for (const cell of row.cells) {
+        const end = cell.column + cell.columnSpan - 1;
+        if (cell.column > area.right || end < area.left) continue;
+        const { borders } = cell;
+        const sides = [
+          [borders.top, row.row === area.top ? 'top' : 'insideH'],
+          [borders.bottom, row.row === area.bottom ? 'bottom' : 'insideH'],
+          [borders.left, cell.column <= area.left ? 'left' : 'insideV'],
+          [borders.right, end >= area.right ? 'right' : 'insideV'],
+        ] as const;
+        for (const [line, edge] of sides) {
+          if (line !== undefined && !found.has(edge)) found.set(edge, line);
+        }
+      }
+    }
+  }
+  const [line] = found.values();
+  return {
+    edges: [...found.keys()] as TableLines['edges'],
+    style: line?.style,
+    points: line === undefined ? undefined : Math.round(line.width / 250) / 4,
+    color: line?.color,
+  };
+};

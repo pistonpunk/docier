@@ -9,6 +9,7 @@ import {
   isWElement,
   setElementText,
   setWAttr,
+  wAttr,
 } from '../../model/index.js';
 import { buildTextBoxDrawing } from '../../ooxml/drawing.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
@@ -291,6 +292,25 @@ const eachStory = (
   return changed;
 };
 
+const removeNumbersSpec: AreaSpec<RemoveRegionArgs> = {
+  id: 'docier.command.doc.removePageNumbers',
+  label: 'Remove page numbers',
+  category: 'doc',
+  invalidation: DOCUMENT_INVALIDATION,
+  permissions: ['format'],
+  run: (host, args) => {
+    const kinds: readonly Kind[] = isKind(args?.kind) ? [args.kind] : ['header', 'footer'];
+    const slots = kinds
+      .flatMap((kind) => usedSlots(host.session, kind))
+      .filter((slot) => ownerOf(host.session, slot) !== undefined);
+    return eachStory(host, slots, (story) => {
+      for (const line of childElements(story.element).filter((child) => isWElement(child, 'p') && isNumberLine(child))) {
+        line.children = line.children.filter((child) => child.kind === 'element' && isWElement(child, 'pPr'));
+      }
+    });
+  },
+};
+
 const pageNumbersSpec: AreaSpec<PageNumbersArgs> = {
   id: 'docier.command.insert.pageNumbers',
   label: 'Page numbers',
@@ -334,6 +354,26 @@ const watermarkDrawingIn = (root: XmlElement): XmlElement | undefined => {
     }
     const nested = watermarkDrawingIn(child);
     if (nested !== undefined) return nested;
+  }
+  return undefined;
+};
+
+export interface WatermarkState {
+  readonly text: string;
+  readonly color: string | undefined;
+}
+
+export const watermarkOf = (host: AreaHost): WatermarkState | undefined => {
+  for (const slot of usedSlots(host.session, 'header')) {
+    const story = ownerOf(host.session, slot);
+    const drawing = story === undefined ? undefined : watermarkDrawingIn(story.story.element);
+    if (drawing === undefined) continue;
+    const words = descendantNamed(drawing, 't');
+    const colour = descendantNamed(drawing, 'color');
+    return {
+      text: words?.children.map((child) => (child.kind === 'text' ? child.value : '')).join('') ?? '',
+      color: colour === undefined ? undefined : wAttr(colour, 'val'),
+    };
   }
   return undefined;
 };
@@ -435,5 +475,6 @@ export const regionCommands = (host: AreaHost): readonly CommandDefinition<never
   areaCommand<RemoveRegionArgs>(host, removeSpec),
   areaCommand<HeaderFooterArgs>(host, optionsSpec),
   areaCommand<PageNumbersArgs>(host, pageNumbersSpec),
+  areaCommand<RemoveRegionArgs>(host, removeNumbersSpec),
   areaCommand<WatermarkArgs>(host, watermarkSpec),
 ];

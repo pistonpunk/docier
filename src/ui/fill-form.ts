@@ -1,0 +1,221 @@
+import type { Placeholder } from '../edit/placeholders/list.js';
+import type { TokenCatalogueEntry } from '../tokens/types.js';
+import { hasValue } from '../tokens/values.js';
+import type { Ui } from './context.js';
+import { button, checkbox } from './controls.js';
+import { el, setText, toggleAttribute } from './dom.js';
+
+type Row = Readonly<Record<string, unknown>>;
+
+export interface FillForm {
+  readonly element: HTMLElement;
+  refresh(): void;
+}
+
+interface Asked {
+  readonly key: string;
+  readonly name: string;
+  readonly type: Placeholder['type'];
+  readonly loop: TokenCatalogueEntry | undefined;
+  readonly chips: readonly Placeholder[];
+}
+
+const isRows = (value: unknown): value is readonly Row[] => Array.isArray(value);
+
+export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined): FillForm => {
+  const { placeholders } = ui.handle;
+  const body = el('div', { class: 'dx-fill-fields' });
+  const progress = el('span', { class: 'dx-fill-progress', 'aria-live': 'polite' });
+  const track = el('div', { class: 'dx-fill-track' }, el('i', {}));
+  const nextMissing = button({
+    label: ui.t('nextMissing'),
+    text: ui.t('nextMissing'),
+    icon: 'down',
+    run: () => {
+      const empty = fields.find((entry) => !hasValue(valueOf(entry.key)));
+      inputs.get(empty?.key ?? '')?.focus();
+    },
+  });
+  const element = el(
+    'div',
+    { class: 'dx-fill' },
+    el('div', { class: 'dx-fill-head' }, progress, nextMissing),
+    track,
+    body,
+  );
+  let fields: readonly Asked[] = [];
+  let shape = '';
+  const inputs = new Map<string, HTMLElement>();
+  const marks = new Map<string, HTMLElement>();
+
+  const valueOf = (key: string): unknown => placeholders.settings.data[key];
+  const write = (key: string, value: unknown): void => {
+    const data = { ...placeholders.settings.data, [key]: value };
+    placeholders.update({ data, mode: 'data' });
+    onData?.(data);
+    status();
+  };
+  const status = (): void => {
+    const filled = fields.filter((entry) => hasValue(valueOf(entry.key))).length;
+    setText(progress, ui.t('filledOf', { filled, total: fields.length }));
+    track.style.setProperty('--done', `${String(fields.length === 0 ? 100 : (filled / fields.length) * 100)}%`);
+    nextMissing.hidden = filled === fields.length;
+    for (const entry of fields) {
+      const mark = marks.get(entry.key);
+      if (mark !== undefined) toggleAttribute(mark, 'data-empty', !hasValue(valueOf(entry.key)));
+    }
+  };
+  const point = (entry: Asked): void => {
+    const chip = entry.chips[0];
+    if (chip !== undefined) ui.handle.highlight(entry.chips.map((item) => item.range), 0);
+  };
+
+  const inputFor = (type: Placeholder['type'], label: string, value: unknown, change: (next: unknown) => void): HTMLElement => {
+    if (type === 'boolean') {
+      return checkbox(label, value === true || value === 'true', (on) => change(on)).element;
+    }
+    const text = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+    const long = text.length > 60;
+    const input = long
+      ? el('textarea', { class: 'dx-input', rows: '3', 'aria-label': label })
+      : el('input', {
+          class: 'dx-input',
+          type: type === 'date' && (text === '' || /^\d{4}-\d{2}-\d{2}$/.test(text)) ? 'date' : 'text',
+          inputmode: type === 'number' || type === 'currency' ? 'decimal' : undefined,
+          'aria-label': label,
+          autocomplete: 'off',
+        });
+    input.value = text;
+    input.addEventListener('input', () => change(input.value));
+    return input;
+  };
+
+  const rowsEditor = (entry: Asked): HTMLElement => {
+    const box = el('div', { class: 'dx-rows' });
+    const columns = entry.loop?.loop?.fields ?? [];
+    const rows = (): readonly Row[] => {
+      const value = valueOf(entry.key);
+      return isRows(value) ? value : [];
+    };
+    const draw = (): void => {
+      const add = button({
+        label: ui.t('addRow'),
+        text: ui.t('addRow'),
+        icon: 'plus',
+        run: () => {
+          write(entry.key, [...rows(), Object.fromEntries(columns.map((key) => [key, '']))]);
+          draw();
+          box.querySelectorAll<HTMLElement>('.dx-row-card:last-of-type .dx-input')[0]?.focus();
+        },
+      });
+      inputs.set(entry.key, add);
+      box.replaceChildren(
+        ...rows().map((row, at) =>
+          el(
+            'div',
+            { class: 'dx-row-card' },
+            el(
+              'div',
+              { class: 'dx-row-card-head' },
+              el('span', { text: `${entry.name} ${String(at + 1)}` }),
+              button({
+                icon: 'trash',
+                label: ui.t('removeRow'),
+                run: () => {
+                  write(entry.key, rows().filter((_row, index) => index !== at));
+                  draw();
+                },
+              }),
+            ),
+            ...columns.map((key) => {
+              const label = placeholders.choices(key).find((choice) => choice.key === key)?.name ?? key;
+              const type = placeholders.choices(key).find((choice) => choice.key === key)?.type ?? 'text';
+              return el(
+                'label',
+                { class: 'dx-fill-field' },
+                type !== 'boolean' && el('span', { class: 'dx-field-label', text: label }),
+                inputFor(type, label, row[key], (next) => {
+                  write(entry.key, rows().map((other, index) => (index === at ? { ...other, [key]: next } : other)));
+                }),
+              );
+            }),
+          ),
+        ),
+        add,
+      );
+    };
+    draw();
+    return box;
+  };
+
+  const collect = (): readonly Asked[] => {
+    const catalogue = new Map(placeholders.settings.catalogue?.tokens.map((entry) => [entry.key, entry]));
+    const loops = placeholders.blocks().filter((block) => block.kind === 'loop');
+    const inside = new Set(loops.flatMap((block) => catalogue.get(block.key)?.loop?.fields ?? []));
+    const found = new Map<string, Asked & { readonly at: number }>();
+    for (const chip of placeholders.list()) {
+      if (chip.kind === 'image' || (inside.has(chip.key) && chip.repeatedBy !== undefined)) continue;
+      const before = found.get(chip.key);
+      found.set(chip.key, {
+        key: chip.key,
+        name: chip.name,
+        type: chip.type,
+        loop: undefined,
+        chips: [...(before?.chips ?? []), chip],
+        at: before?.at ?? chip.range.start,
+      });
+    }
+    for (const block of placeholders.blocks()) {
+      if (found.has(block.key)) continue;
+      const entry = catalogue.get(block.key);
+      found.set(block.key, {
+        key: block.key,
+        name: block.name,
+        type: entry?.type ?? (block.kind === 'loop' ? 'rows' : 'boolean'),
+        loop: entry,
+        chips: [],
+        at: block.range.start,
+      });
+    }
+    return [...found.values()].sort((a, b) => a.at - b.at);
+  };
+
+  const refresh = (): void => {
+    fields = collect();
+    const next = JSON.stringify(fields.map((entry) => [entry.key, entry.name, entry.type]));
+    if (next === shape) {
+      status();
+      return;
+    }
+    shape = next;
+    inputs.clear();
+    marks.clear();
+    body.replaceChildren(
+      ...(fields.length === 0 ? [el('p', { class: 'dx-hint', text: ui.t('nothingToFill') })] : []),
+      ...fields.map((entry) => {
+        const rows = entry.type === 'rows';
+        const control = rows
+          ? rowsEditor(entry)
+          : inputFor(entry.type, entry.name, valueOf(entry.key), (value) => write(entry.key, value));
+        if (!rows) inputs.set(entry.key, control.matches('input,textarea') ? control : (control.querySelector('input') ?? control));
+        const field = el(
+          rows ? 'div' : 'label',
+          { class: 'dx-fill-field' },
+          (rows || entry.type !== 'boolean') && el('span', { class: 'dx-field-label', text: entry.name }),
+          control,
+        );
+        field.addEventListener('focusin', () => {
+          const current = fields.find((item) => item.key === entry.key);
+          if (current !== undefined) point(current);
+        });
+        marks.set(entry.key, field);
+        return field;
+      }),
+    );
+    status();
+  };
+  element.addEventListener('focusout', (event) => {
+    if (!element.contains(event.relatedTarget as Node | null)) ui.handle.highlight([]);
+  });
+  return { element, refresh };
+};

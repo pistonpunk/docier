@@ -324,6 +324,31 @@ const presetLevelMatches = (
   return found.numFormat === spec.format && found.levelText === spec.text;
 };
 
+export interface ListLevelState {
+  readonly level: number;
+  readonly format: string;
+  readonly text: string;
+  readonly start: number;
+  readonly indentTwips: number;
+}
+
+export const listLevelStateAt = (model: DocumentModel, element: XmlElement): ListLevelState | undefined => {
+  const context = model.numberingFor(numberingPropertiesOf(element).element);
+  const instance = instanceAt(model, element);
+  const found =
+    context === undefined || instance === undefined
+      ? undefined
+      : abstractOf(model, instance)?.level(context.ilvl);
+  if (context === undefined || found === undefined) return undefined;
+  return {
+    level: context.ilvl,
+    format: found.numFormat ?? 'decimal',
+    text: found.levelText ?? '',
+    start: found.start,
+    indentTwips: found.paragraphProperties?.indentation.left ?? 0,
+  };
+};
+
 export const listPresetAt = (model: DocumentModel, element: XmlElement): string | undefined => {
   const context = model.numberingFor(numberingPropertiesOf(element).element);
   const instance = instanceAt(model, element);

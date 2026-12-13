@@ -68,6 +68,7 @@ export interface InputHandle {
   refresh(): void;
   reveal(): void;
   show(pos: DocPos): void;
+  boxesOf(range: DocRange): readonly DOMRect[];
   focus(): void;
   readonly focused: boolean;
   dispose(): void;
@@ -80,6 +81,8 @@ interface Hit {
   readonly affinity: TextAffinity;
   readonly page: number;
 }
+
+export const PLACEHOLDER_TYPE = 'application/x-docier-placeholder';
 
 const PREFIX = 'docier.command.';
 const DRAG_THRESHOLD_PX = 4;
@@ -1332,6 +1335,12 @@ export const attachInput = (host: InputHost): InputHandle => {
     event.preventDefault();
     const hit = hitClient(event.clientX, event.clientY);
     focus();
+    const key = data.getData(PLACEHOLDER_TYPE);
+    if (key !== '') {
+      if (hit !== undefined) run('selection.setCaret', { pos: hit.pos, page: hit.page });
+      run('placeholder.insert', { key });
+      return;
+    }
     if (insertImage(data, hit?.pos)) return;
     run('clipboard.paste', hit === undefined ? { data } : { data, at: hit.pos });
   });
@@ -1386,6 +1395,21 @@ export const attachInput = (host: InputHost): InputHandle => {
     reveal: () => {
       refresh();
       scrollToFocus();
+    },
+    boxesOf: (range) => {
+      const session = host.session;
+      if (session === undefined) return [];
+      const base = host.rendered.getBoundingClientRect();
+      const rect = (box: { left: number; top: number; width: number; height: number }): DOMRect =>
+        new DOMRect(base.left + box.left, base.top + box.top, box.width, box.height);
+      if (range.start === range.end) {
+        const placed = placedCaret(session, geometry, range.start, 'downstream', host.selection.page);
+        return placed === undefined
+          ? []
+          : [rect({ left: placed.box.left, top: placed.box.top, width: 0, height: placed.box.height })];
+      }
+      const pages = { from: 0, to: session.layout.pages.length };
+      return selectionBoxes(session, selectionOf(range.start, range.end), geometry, pages).map(rect);
     },
     show: (pos) => {
       scrollTo(pos);

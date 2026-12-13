@@ -15,6 +15,7 @@ export interface RunMarks {
   readonly verticalAlign: 'baseline' | 'superscript' | 'subscript';
   readonly fontFamily: string | undefined;
   readonly sizeHalfPoints: number | undefined;
+  readonly letterSpacingTwips: number;
   readonly color: string | undefined;
   readonly highlight: string | undefined;
 }
@@ -55,6 +56,7 @@ export const marksFrom = (resolved: ResolvedProperties): RunMarks => ({
   verticalAlign: verticalAlignOf(resolved.verticalAlign),
   fontFamily: resolved.fontAscii,
   sizeHalfPoints: resolved.size,
+  letterSpacingTwips: resolved.characterSpacing ?? 0,
   color: resolved.color,
   highlight: resolved.highlight,
 });

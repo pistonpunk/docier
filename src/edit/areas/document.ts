@@ -1,6 +1,6 @@
 import type { CommandArea, CommandDefinition, LocalizedString } from '../../api/types.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
-import { createWElement, setWAttr } from '../../model/index.js';
+import { createWElement, setWAttr, wAttr } from '../../model/index.js';
 import type { AreaHost, AreaSpec } from './support.js';
 import { areaCommand, documentSection, DOCUMENT_INVALIDATION } from './support.js';
 
@@ -64,6 +64,12 @@ const backgroundElement = (host: AreaHost): XmlElement | undefined => {
   return root.children.find(
     (child): child is XmlElement => child.kind === 'element' && child.localName === 'background',
   );
+};
+
+export const backgroundOf = (host: AreaHost): string | undefined => {
+  const element = backgroundElement(host);
+  const colour = element === undefined ? undefined : wAttr(element, 'color');
+  return colour === 'auto' ? undefined : colour;
 };
 
 const backgroundReason = (args: PageBackgroundArgs | undefined): LocalizedString | undefined => {
