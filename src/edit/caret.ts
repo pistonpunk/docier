@@ -1,10 +1,10 @@
-import type { DocPos, PageFragment, StoryId } from '../layout/index.js';
+import type { CellRef, DocPos, PageFragment } from '../layout/index.js';
 import type { TextAffinity } from '../api/types.js';
 import { docPos } from '../layout/index.js';
 import type { Mp } from '../units/index.js';
 import { fromCssPx, mp, toCssPx } from '../units/index.js';
 import type { CaretGeometry } from '../api/types.js';
-import type { CaretStopEntry, LineEntry, PositionIndex } from './positions.js';
+import type { CaretStopEntry, LineEntry, ParagraphSpan, PositionIndex } from './positions.js';
 
 export interface PagePoint {
   readonly x: Mp;
@@ -23,10 +23,10 @@ export interface SheetOffset {
 }
 
 export const linesOnPage = (index: PositionIndex, page: number): readonly LineEntry[] =>
-  index.lines.filter((line) => line.page === page);
+  index.linesOnPage(page);
 
 export const stopsOfLine = (index: PositionIndex, line: LineEntry): readonly CaretStopEntry[] =>
-  index.stops.filter((stop) => stop.lineId === line.lineId && stop.blockId === line.blockId);
+  index.stopsOfLine(line);
 
 const lineTop = (line: LineEntry): number => line.box.y as number;
 
@@ -177,21 +177,131 @@ export interface VerticalMove {
   readonly goalX: Mp;
 }
 
-const NO_STORY: StoryId = '';
+interface PlacedLine {
+  readonly line: LineEntry;
+  readonly cell: CellRef | undefined;
+}
 
-const verticalLines = (index: PositionIndex, story: StoryId): readonly LineEntry[] => {
-  const pages = new Map<string, number>();
-  const out: LineEntry[] = [];
-  for (const line of index.lines) {
-    if (line.box.height === 0) continue;
-    if (story !== NO_STORY && line.story !== story) continue;
-    const key = `${String(line.blockId)}:${String(line.start)}:${String(line.end)}`;
-    const seen = pages.get(key);
-    if (seen !== undefined && seen !== line.page) continue;
-    pages.set(key, line.page);
-    out.push(line);
+const placedLinesOf = (
+  index: PositionIndex,
+  span: ParagraphSpan,
+  page: number | undefined,
+): readonly PlacedLine[] =>
+  index
+    .linesOfSpan(span, page)
+    .filter((line) => (line.box.height as number) > 0)
+    .map((line) => ({ line, cell: span.cell }));
+
+const sameLine = (first: LineEntry, second: LineEntry): boolean =>
+  first.blockId === second.blockId && first.lineId === second.lineId && first.page === second.page;
+
+const sameCell = (first: CellRef | undefined, second: CellRef | undefined): boolean =>
+  first === second ||
+  (first !== undefined &&
+    second !== undefined &&
+    first.table === second.table &&
+    first.row === second.row &&
+    first.column === second.column);
+
+const centreOf = (line: LineEntry): number =>
+  (line.box.x as number) + (line.box.width as number) / 2;
+
+const cellDistance = (
+  index: PositionIndex,
+  cell: CellRef,
+  line: LineEntry,
+  x: number,
+): number => {
+  for (const table of index.result.pages[line.page]?.tables ?? []) {
+    if (table.table !== cell.table) continue;
+    for (const row of table.rows) {
+      if (row.row !== cell.row) continue;
+      const box = row.cells.find((entry) => entry.column === cell.column)?.box;
+      if (box === undefined) continue;
+      const left = box.x as number;
+      const right = left + (box.width as number);
+      return x < left ? left - x : x > right ? x - right : 0;
+    }
   }
-  return out;
+  return Math.abs(centreOf(line) - x);
+};
+
+const enterRow = (
+  index: PositionIndex,
+  first: PlacedLine,
+  span: ParagraphSpan,
+  page: number | undefined,
+  x: number,
+  delta: 1 | -1,
+): LineEntry => {
+  const cell = first.cell;
+  if (cell === undefined) return first.line;
+  let best = first.line;
+  let bestDistance = cellDistance(index, cell, first.line, x);
+  let last: CellRef | undefined = cell;
+  for (
+    let at = span.index + delta;
+    at >= 0 && at < index.paragraphs.length;
+    at += delta
+  ) {
+    const other = index.paragraphs[at];
+    if (other === undefined || other.story !== span.story) break;
+    const ref = other.cell;
+    if (ref === undefined) break;
+    if (ref.table !== cell.table) continue;
+    if (ref.row !== cell.row) break;
+    if (sameCell(ref, last)) continue;
+    last = ref;
+    const lines = placedLinesOf(index, other, page);
+    const candidate = delta > 0 ? lines[0] : lines[lines.length - 1];
+    if (candidate === undefined) continue;
+    const distance = cellDistance(index, ref, candidate.line, x);
+    if (distance < bestDistance) {
+      best = candidate.line;
+      bestDistance = distance;
+    }
+  }
+  return best;
+};
+
+const beside = (from: LineEntry, to: LineEntry, delta: 1 | -1): boolean => {
+  if (from.page !== to.page) return false;
+  return delta > 0 ? lineTop(to) < lineBottom(from) : lineBottom(to) > lineTop(from);
+};
+
+const verticalNeighbour = (
+  index: PositionIndex,
+  line: LineEntry,
+  page: number | undefined,
+  x: number,
+  delta: 1 | -1,
+): LineEntry | undefined => {
+  const origin = index.paragraphAt(line.start);
+  if (origin === undefined) return undefined;
+  const own = placedLinesOf(index, origin, page);
+  const at = own.findIndex((entry) => sameLine(entry.line, line));
+  const within = own[at + delta];
+  if (at >= 0 && within !== undefined) return within.line;
+  for (
+    let next = origin.index + delta;
+    next >= 0 && next < index.paragraphs.length;
+    next += delta
+  ) {
+    const span = index.paragraphs[next];
+    if (span === undefined || span.story !== origin.story) return undefined;
+    const lines = placedLinesOf(index, span, page);
+    const candidate = delta > 0 ? lines[0] : lines[lines.length - 1];
+    if (candidate === undefined) continue;
+    if (sameCell(span.cell, origin.cell)) return candidate.line;
+    if (origin.cell !== undefined && span.cell?.table === origin.cell.table) {
+      const below = delta > 0 ? span.cell.row > origin.cell.row : span.cell.row < origin.cell.row;
+      if (!below) continue;
+    } else if (origin.cell !== undefined && beside(line, candidate.line, delta)) {
+      continue;
+    }
+    return enterRow(index, candidate, span, page, x, delta);
+  }
+  return undefined;
 };
 
 const verticalFrom = (
@@ -200,17 +310,18 @@ const verticalFrom = (
   affinity: TextAffinity,
   goalX: Mp | undefined,
   delta: number,
+  page?: number | undefined,
 ): VerticalMove | undefined => {
-  const line = index.lineAt(index.clamp(pos), affinity);
-  if (line === undefined) return undefined;
-  const x = goalX ?? index.stopAt(index.clamp(pos), affinity)?.x ?? mp(0);
-  const lines = verticalLines(index, line.story);
-  const at = lines.findIndex(
-    (entry) =>
-      entry.blockId === line.blockId && (entry.start as number) === (line.start as number),
-  );
-  const target = at < 0 ? undefined : lines[at + delta];
-  if (target === undefined) return undefined;
+  const start = index.lineAt(index.clamp(pos), affinity, page);
+  if (start === undefined) return undefined;
+  const x = goalX ?? index.stopAt(index.clamp(pos), affinity, page)?.x ?? mp(0);
+  const step: 1 | -1 = delta > 0 ? 1 : -1;
+  let target = start;
+  for (let moved = 0; moved < Math.abs(delta); moved += 1) {
+    const next = verticalNeighbour(index, target, page, x, step);
+    if (next === undefined) return undefined;
+    target = next;
+  }
   const stop = stopOfPoint(index, target, x, delta > 0 ? 'downstream' : 'upstream');
   if (stop === undefined) return undefined;
   return { pos: stop.pos, affinity: stop.affinity, goalX: x };
@@ -221,7 +332,8 @@ export const downFrom = (
   pos: DocPos,
   affinity: TextAffinity,
   goalX?: Mp,
-): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, 1);
+  page?: number | undefined,
+): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, 1, page);
 
 export const linesFrom = (
   index: PositionIndex,
@@ -229,14 +341,16 @@ export const linesFrom = (
   affinity: TextAffinity,
   goalX: Mp | undefined,
   delta: number,
-): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, delta);
+  page?: number | undefined,
+): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, delta, page);
 
 export const upFrom = (
   index: PositionIndex,
   pos: DocPos,
   affinity: TextAffinity,
   goalX?: Mp,
-): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, -1);
+  page?: number | undefined,
+): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, -1, page);
 
 export const caretRectOf = (
   index: PositionIndex,

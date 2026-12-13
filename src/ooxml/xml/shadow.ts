@@ -56,12 +56,14 @@ const nextShadowId = (): number => {
 
 export class ShadowStore {
   private readonly shadows = new WeakMap<XmlElement, Shadow>();
+  private readonly issued = new WeakMap<XmlElement, number>();
 
   of(live: XmlElement): Shadow {
     const known = this.shadows.get(live);
     if (known !== undefined && sameNode(known.node, live)) return known;
     const created: Shadow = { node: cloneNode(live) as XmlElement, id: nextShadowId() };
     this.shadows.set(live, created);
+    this.issued.set(created.node, created.id);
     return created;
   }
 
@@ -69,8 +71,9 @@ export class ShadowStore {
     return this.shadows.get(live);
   }
 
-  adopt(live: XmlElement, shadow: Shadow): void {
-    this.shadows.set(live, shadow);
+  adopt(live: XmlElement, node: XmlElement): void {
+    const id = this.issued.get(node) ?? nextShadowId();
+    this.shadows.set(live, { node, id });
   }
 
   idOf(live: XmlElement | undefined): number {

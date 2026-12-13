@@ -82,6 +82,10 @@ export interface PositionIndex {
   ): CaretStopEntry | undefined;
   storyAt(pos: DocPos): StorySpan | undefined;
   storySpan(id: StoryId): StorySpan | undefined;
+  linesOnPage(page: number, story?: StoryId | undefined): readonly LineEntry[];
+  linesOfSpan(span: ParagraphSpan, page?: number | undefined): readonly LineEntry[];
+  stopsOfLine(line: LineEntry): readonly CaretStopEntry[];
+  pagesOf(id: StoryId): readonly number[];
 }
 
 interface PendingSpan {
@@ -116,11 +120,48 @@ const extentOf = (blocks: readonly BlockFragment[]): { readonly origin: number; 
 
 const spanKey = (story: StoryId, start: number): string => `${story}|${String(start)}`;
 
+interface StoryInstance {
+  readonly page: number | undefined;
+  readonly blocks: readonly BlockFragment[];
+}
+
+interface PlacedStory {
+  readonly span: StorySpan;
+  readonly shift: number;
+  readonly instances: readonly StoryInstance[];
+}
+
+const memo = <T>(build: () => T): (() => T) => {
+  let built: { readonly value: T } | undefined;
+  return () => {
+    built ??= { value: build() };
+    return built.value;
+  };
+};
+
+const lastAtOrBefore = <T>(items: readonly T[], pos: number, startOf: (item: T) => number): number => {
+  let low = 0;
+  let high = items.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const item = items[middle];
+    if (item === undefined) break;
+    if (startOf(item) <= pos) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found;
+};
+
 export const buildPositionIndex = (result: LayoutResult): PositionIndex => {
   const bodyId = bodyStoryIdOf(result);
   const order: StoryId[] = [bodyId];
   const kinds = new Map<StoryId, string>([[bodyId, 'body']]);
-  const instancesOf = new Map<StoryId, BlockFragment[][]>();
+  const instancesOf = new Map<StoryId, StoryInstance[]>();
 
   const bodyBlocks: BlockFragment[] = [];
   for (const page of result.pages) {
@@ -134,158 +175,158 @@ export const buildPositionIndex = (result: LayoutResult): PositionIndex => {
         kinds.set(region.storyId, region.kind);
         order.push(region.storyId);
       }
-      list.push([...region.blocks]);
+      list.push({ page: page.index, blocks: region.blocks });
     }
   }
-  if (bodyBlocks.length > 0) instancesOf.set(bodyId, [bodyBlocks]);
+  if (bodyBlocks.length > 0) instancesOf.set(bodyId, [{ page: undefined, blocks: bodyBlocks }]);
 
+  const placed: PlacedStory[] = [];
   const pending = new Map<string, PendingSpan>();
-  const stories: StorySpan[] = [];
-  const linesByStory = new Map<StoryId, LineEntry[]>();
-  const stops: CaretStopEntry[] = [];
   let cursor = 0;
-
   for (const storyId of order) {
-    const pages = instancesOf.get(storyId) ?? [];
-    const canonical = pages[0] ?? [];
+    const instances = instancesOf.get(storyId) ?? [];
+    const canonical = instances[0]?.blocks ?? [];
     if (canonical.length === 0) continue;
     const { origin, limit } = extentOf(canonical);
     const shift = cursor - origin;
-    const start = docPos(cursor);
-    const end = docPos(cursor + (limit - origin) - 1);
-    stories.push({ id: storyId, kind: kinds.get(storyId) ?? 'body', start, end });
-    cursor = end + 1;
-
-    const lines: LineEntry[] = [];
-    linesByStory.set(storyId, lines);
-
-    for (let at = 0; at < pages.length; at += 1) {
-      const first = at === 0;
-      const map = (value: number): DocPos =>
-        first
-          ? docPos(value + shift)
-          : docPos(Math.max(start, Math.min(end, value + shift)));
-      for (const block of pages[at] ?? []) {
-        const blockStart = map(block.docRange.start);
-        if (first) {
-          const key = spanKey(storyId, blockStart);
-          let entry = pending.get(key);
-          if (entry === undefined) {
-            entry = {
-              blockId: block.id,
-              story: storyId,
-              start: blockStart,
-              textEnd: map((block.docRange.end as number) - 1),
-              end: map(block.docRange.end),
-              inCell: block.cell !== undefined,
-              cell: block.cell,
-              fragments: [],
-            };
-            pending.set(key, entry);
-          }
-          entry.fragments.push(block);
-        }
-        for (const line of block.lines) {
-          const lineStart = map(line.caretStops[0]?.docPos ?? block.docRange.start);
-          const lineEnd = map(
-            line.caretStops[line.caretStops.length - 1]?.docPos ?? block.docRange.start,
-          );
-          const height = mp(line.ascent + line.descent);
-          lines.push({
-            page: block.page,
-            blockId: block.id,
-            lineId: line.id,
-            story: storyId,
-            start: lineStart,
-            end: lineEnd,
-            box: line.box,
-            fragment: line,
-          });
-          for (const stop of line.caretStops) {
-            stops.push({
-              pos: map(stop.docPos),
-              x: stop.x,
-              baselineY: stop.baselineY,
-              height,
-              affinity: stop.affinity,
-              level: stop.level,
-              page: block.page,
-              blockId: block.id,
-              lineId: line.id,
-              story: storyId,
-            });
-          }
-        }
+    const span: StorySpan = {
+      id: storyId,
+      kind: kinds.get(storyId) ?? 'body',
+      start: docPos(cursor),
+      end: docPos(cursor + (limit - origin) - 1),
+    };
+    placed.push({ span, shift, instances });
+    cursor = (span.end as number) + 1;
+    for (const block of canonical) {
+      const start = (block.docRange.start as number) + shift;
+      const key = spanKey(storyId, start);
+      const known = pending.get(key);
+      if (known !== undefined) {
+        known.fragments.push(block);
+        continue;
       }
+      pending.set(key, {
+        blockId: block.id,
+        story: storyId,
+        start: docPos(start),
+        textEnd: docPos((block.docRange.end as number) - 1 + shift),
+        end: docPos((block.docRange.end as number) + shift),
+        inCell: block.cell !== undefined,
+        cell: block.cell,
+        fragments: [block],
+      });
     }
   }
+  const stories = placed.map((entry) => entry.span);
+  const placedById = new Map(placed.map((entry) => [entry.span.id, entry] as const));
 
   const ordered: ParagraphSpan[] = [...pending.values()]
     .sort((first, second) => first.start - second.start)
-    .map((entry, index) => ({ ...entry, index, fragments: [...entry.fragments] }));
+    .map((entry, index) => ({ ...entry, index }));
 
-  const lines = order.flatMap((storyId) => linesByStory.get(storyId) ?? []);
-  const byPos = [...stops].sort((first, second) => first.pos - second.pos);
-  const lastStop = byPos[byPos.length - 1];
   const documentStart = docPos(0);
-  const documentEnd = docPos(lastStop === undefined ? 0 : (lastStop.pos as number));
+  const lastStory = stories[stories.length - 1];
+  const documentEnd = docPos(lastStory === undefined ? 0 : (lastStory.end as number));
 
-  const paragraphIndexOf = (pos: DocPos): number => {
-    let low = 0;
-    let high = ordered.length - 1;
-    let found = -1;
-    while (low <= high) {
-      const middle = (low + high) >> 1;
-      const span = ordered[middle];
-      if (span === undefined) break;
-      if (span.start <= pos) {
-        found = middle;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return found;
+  const linesByBlock = new Map<BlockFragment, readonly LineEntry[]>();
+  const stopsByLine = new Map<LineEntry, readonly CaretStopEntry[]>();
+
+  const mapOf = (story: PlacedStory, canonical: boolean) => (value: number): DocPos =>
+    canonical
+      ? docPos(value + story.shift)
+      : docPos(Math.max(story.span.start, Math.min(story.span.end, value + story.shift)));
+
+  const linesOf = (story: PlacedStory, block: BlockFragment, canonical: boolean): readonly LineEntry[] => {
+    const known = linesByBlock.get(block);
+    if (known !== undefined) return known;
+    const map = mapOf(story, canonical);
+    const entries = block.lines.map((line): LineEntry => ({
+      page: block.page,
+      blockId: block.id,
+      lineId: line.id,
+      story: story.span.id,
+      start: map(line.caretStops[0]?.docPos ?? block.docRange.start),
+      end: map(line.caretStops[line.caretStops.length - 1]?.docPos ?? block.docRange.start),
+      box: line.box,
+      fragment: line,
+    }));
+    linesByBlock.set(block, entries);
+    return entries;
   };
 
-  const searchStops = (pos: DocPos): number => {
-    let low = 0;
-    let high = byPos.length - 1;
-    let found = -1;
-    while (low <= high) {
-      const middle = (low + high) >> 1;
-      const entry = byPos[middle];
-      if (entry === undefined) break;
-      if (entry.pos <= pos) {
-        found = middle;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return found;
+  const isCanonical = (story: PlacedStory, page: number): boolean => {
+    const first = story.instances[0];
+    return first === undefined || first.page === undefined || first.page === page;
   };
 
-  // A story that repeats on every page — a header, a footer, a repeated table
-  // header row — is laid out once per page but mapped into one position range,
-  // so a single position has a stop on each of those pages. Preferring a page
-  // is how a caret placed on page 3 stays on page 3; without it the first
-  // instance wins and the caret is drawn on page 1.
-  const onPage = (
-    from: number,
-    to: number,
+  const stopsOfLine = (line: LineEntry): readonly CaretStopEntry[] => {
+    const known = stopsByLine.get(line);
+    if (known !== undefined) return known;
+    const story = placedById.get(line.story);
+    if (story === undefined) return [];
+    const map = mapOf(story, isCanonical(story, line.page));
+    const height = mp(line.fragment.ascent + line.fragment.descent);
+    const entries = line.fragment.caretStops.map((stop): CaretStopEntry => ({
+      pos: map(stop.docPos),
+      x: stop.x,
+      baselineY: stop.baselineY,
+      height,
+      affinity: stop.affinity,
+      level: stop.level,
+      page: line.page,
+      blockId: line.blockId,
+      lineId: line.lineId,
+      story: line.story,
+    }));
+    stopsByLine.set(line, entries);
+    return entries;
+  };
+
+  const paragraphIndexOf = (pos: DocPos): number =>
+    lastAtOrBefore(ordered, pos as number, (span) => span.start as number);
+
+  const fragmentsOnPage = (
+    story: PlacedStory,
+    span: ParagraphSpan,
     page: number | undefined,
-    last: boolean,
-  ): CaretStopEntry | undefined => {
-    if (page === undefined) return undefined;
-    if (last) {
-      for (let at = to; at >= from; at -= 1) {
-        if (byPos[at]?.page === page) return byPos[at];
-      }
-      return undefined;
+  ): readonly BlockFragment[] => {
+    const first = story.instances[0];
+    if (first === undefined || first.page === undefined || page === undefined || first.page === page) {
+      return span.fragments;
     }
-    for (let at = from; at <= to; at += 1) {
-      if (byPos[at]?.page === page) return byPos[at];
+    const instance = story.instances.find((entry) => entry.page === page);
+    if (instance === undefined) return span.fragments;
+    const out: BlockFragment[] = [];
+    for (const fragment of span.fragments) {
+      const other = instance.blocks[first.blocks.indexOf(fragment)];
+      if (other !== undefined) out.push(other);
+    }
+    return out;
+  };
+
+  const linesOfSpan = (span: ParagraphSpan, page?: number | undefined): readonly LineEntry[] => {
+    const story = placedById.get(span.story);
+    if (story === undefined) return [];
+    const canonical = page === undefined || isCanonical(story, page);
+    const out: LineEntry[] = [];
+    for (const fragment of fragmentsOnPage(story, span, page)) {
+      for (const line of linesOf(story, fragment, canonical)) {
+        if (line.fragment.caretStops.length > 0) out.push(line);
+      }
+    }
+    return out;
+  };
+
+  const stopsOfSpan = (span: ParagraphSpan, page: number | undefined): readonly CaretStopEntry[] =>
+    linesOfSpan(span, page).flatMap(stopsOfLine);
+
+  const edgeStop = (from: number, delta: 1 | -1): CaretStopEntry | undefined => {
+    for (let at = from; at >= 0 && at < ordered.length; at += delta) {
+      const span = ordered[at];
+      if (span === undefined) return undefined;
+      const stops = stopsOfSpan(span, undefined);
+      const stop = delta > 0 ? stops[0] : stops[stops.length - 1];
+      if (stop !== undefined) return stop;
     }
     return undefined;
   };
@@ -295,67 +336,50 @@ export const buildPositionIndex = (result: LayoutResult): PositionIndex => {
     affinity: TextAffinity,
     page?: number | undefined,
   ): CaretStopEntry | undefined => {
-    const index = searchStops(pos);
-    if (index < 0) {
-      return affinity === 'downstream' ? byPos[0] : byPos[byPos.length - 1];
+    const at = paragraphIndexOf(pos);
+    const span = ordered[at];
+    if (span === undefined) return edgeStop(0, 1);
+    const stops = stopsOfSpan(span, page);
+    let exactFirst: CaretStopEntry | undefined;
+    let exactLast: CaretStopEntry | undefined;
+    let before: CaretStopEntry | undefined;
+    let after: CaretStopEntry | undefined;
+    for (const stop of stops) {
+      if (stop.pos === pos) {
+        exactFirst = exactFirst === undefined || stop.affinity === 'downstream' ? stop : exactFirst;
+        exactLast ??= stop;
+        continue;
+      }
+      if (stop.pos < pos) {
+        if (before === undefined || stop.pos >= before.pos) before = stop;
+      } else if (after === undefined || stop.pos < after.pos) {
+        after = stop;
+      }
     }
     if (affinity === 'downstream') {
-      if (byPos[index]?.pos === pos) {
-        let first = index;
-        while (first > 0 && byPos[first - 1]?.pos === pos) first -= 1;
-        return onPage(first, index, page, false) ?? byPos[first];
-      }
-      return byPos[index + 1] ?? byPos[byPos.length - 1];
+      return exactFirst ?? after ?? edgeStop(at + 1, 1) ?? before ?? edgeStop(at - 1, -1);
     }
-    let last = index;
-    while (last + 1 < byPos.length && byPos[last + 1]?.pos === pos) last += 1;
-    return onPage(index, last, page, true) ?? byPos[last];
+    return exactLast ?? before ?? after ?? edgeStop(at - 1, -1) ?? edgeStop(at + 1, 1);
   };
-
-  const nearestStop = stopAt;
 
   const lineAt = (
     pos: DocPos,
     affinity: TextAffinity = 'downstream',
     page?: number | undefined,
   ): LineEntry | undefined => {
-    let low = 0;
-    let high = lines.length - 1;
+    const at = Math.max(0, paragraphIndexOf(pos));
+    const span = ordered[at];
+    if (span === undefined) return undefined;
+    const lines = linesOfSpan(span, page);
     let found: LineEntry | undefined;
-    while (low <= high) {
-      const middle = (low + high) >> 1;
-      const entry = lines[middle];
-      if (entry === undefined) break;
-      if (entry.start <= pos) {
-        found = entry;
-        low = middle + 1;
-      } else {
-        high = middle - 1;
+    for (const line of lines) {
+      if (line.start > pos) continue;
+      if (affinity === 'upstream' && found !== undefined && line.start === pos && found.end === pos) {
+        continue;
       }
+      found = line;
     }
-    if (found === undefined) return lines[0];
-    const sameBlock = (entry: LineEntry | undefined): boolean =>
-      entry !== undefined && entry.blockId === found?.blockId && entry.start === found?.start;
-    const onWantedPage = (): LineEntry | undefined => {
-      if (page === undefined) return undefined;
-      for (const entry of lines) {
-        if (sameBlock(entry) && entry.page === page) return entry;
-      }
-      return undefined;
-    };
-    if (affinity === 'upstream' && found.start === pos && found.end !== pos) {
-      let index = lines.indexOf(found);
-      while (index > 0) {
-        index -= 1;
-        const previous = lines[index];
-        if (previous === undefined) break;
-        if (previous.end === pos && previous.blockId === found.blockId) {
-          return onWantedPage() ?? previous;
-        }
-        if (previous.end < pos) break;
-      }
-    }
-    return onWantedPage() ?? found;
+    return found ?? lines[0];
   };
 
   const storyAt = (pos: DocPos): StorySpan | undefined => {
@@ -366,24 +390,86 @@ export const buildPositionIndex = (result: LayoutResult): PositionIndex => {
     return found;
   };
 
+  const allLines = memo((): readonly LineEntry[] =>
+    placed.flatMap((story) =>
+      story.instances.flatMap((instance, at) =>
+        instance.blocks.flatMap((block) => linesOf(story, block, at === 0)),
+      ),
+    ),
+  );
+
+  const allStops = memo((): readonly CaretStopEntry[] =>
+    allLines()
+      .flatMap(stopsOfLine)
+      .sort((first, second) => first.pos - second.pos),
+  );
+
+  const linesOnPage = (page: number, only?: StoryId | undefined): readonly LineEntry[] => {
+    const target = result.pages.find((entry) => entry.index === page);
+    if (target === undefined) return [];
+    const out: LineEntry[] = [];
+    const take = (storyId: StoryId, blocks: readonly BlockFragment[]): void => {
+      if (only !== undefined && storyId !== only) return;
+      const story = placedById.get(storyId);
+      if (story === undefined) return;
+      const canonical = isCanonical(story, page);
+      for (const block of blocks) {
+        for (const line of linesOf(story, block, canonical)) out.push(line);
+      }
+    };
+    take(bodyId, target.blocks);
+    if (target.header !== undefined) take(target.header.storyId, target.header.blocks);
+    if (target.footer !== undefined) take(target.footer.storyId, target.footer.blocks);
+    return out;
+  };
+
   return {
     result,
     paragraphs: ordered,
-    stops: byPos,
-    lines,
+    get stops(): readonly CaretStopEntry[] {
+      return allStops();
+    },
+    get lines(): readonly LineEntry[] {
+      return allLines();
+    },
     stories,
     documentStart,
     documentEnd,
     paragraphAt: (pos) => ordered[paragraphIndexOf(pos)],
     paragraphIndexOf,
-    clamp: (pos) => docPos(Math.min(documentEnd as number, Math.max(documentStart as number, pos as number))),
+    clamp: (pos) =>
+      docPos(Math.min(documentEnd as number, Math.max(documentStart as number, pos as number))),
     lineAt,
     stopAt,
-    nearestStop,
+    nearestStop: stopAt,
     storyAt,
     storySpan: (id) => stories.find((story) => story.id === id),
+    linesOnPage,
+    linesOfSpan,
+    stopsOfLine,
+    pagesOf: (id) => {
+      const story = placedById.get(id);
+      if (story === undefined) return [];
+      if (id === bodyId) return result.pages.map((page) => page.index);
+      return story.instances.flatMap((instance) => (instance.page === undefined ? [] : [instance.page]));
+    },
   };
 };
+
+export const withParagraphs = (
+  index: PositionIndex,
+  paragraphs: readonly ParagraphSpan[],
+): PositionIndex => ({
+  ...index,
+  paragraphs,
+  paragraphAt: (pos) => paragraphs[index.paragraphIndexOf(pos)],
+  get stops(): readonly CaretStopEntry[] {
+    return index.stops;
+  },
+  get lines(): readonly LineEntry[] {
+    return index.lines;
+  },
+});
 
 export const rangeOf = (anchor: DocPos, focus: DocPos): DocRange => ({
   start: docPos(Math.min(anchor, focus)),

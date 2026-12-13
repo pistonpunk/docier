@@ -2,16 +2,17 @@ import type { RevisionEvent, RevisionMark } from './mutation.js';
 import { wrapRangeAsRevision } from './mutation.js';
 import type { CellRef, DocPos, DocRange, LayoutResult, StoryId } from '../layout/index.js';
 import { docPos, layoutDocument } from '../layout/index.js';
+import { LayoutCache } from '../layout/cache.js';
 import type { LayoutOptions } from '../layout/index.js';
 import type { XmlElement, XmlNode } from '../ooxml/xml/index.js';
-import { createDeclaration, createDocument, serializeXmlNode } from '../ooxml/xml/index.js';
+import { ShadowStore, createDeclaration, createDocument, serializeXmlNode } from '../ooxml/xml/index.js';
 import { cloneNode } from '../ooxml/xml/tree.js';
 import { bytesEqual } from '../ooxml/bytes.js';
 import type { Relationship } from '../ooxml/relationships.js';
 import type { DocumentModel, Story } from '../model/index.js';
 import { Paragraph, childElements, storyKindForPartName, wAttr } from '../model/index.js';
 import type { PositionIndex, ParagraphSpan } from './positions.js';
-import { blockText, buildPositionIndex } from './positions.js';
+import { blockText, buildPositionIndex, withParagraphs } from './positions.js';
 import type { SlotContainer } from './containers.js';
 import {
   collectContainers,
@@ -178,26 +179,55 @@ const captureNumbering = (model: DocumentModel): NumberingSnapshot => {
     : { name: model.parts.numbering, root: cloneElement(numbering.element) };
 };
 
-const captureStyles = (model: DocumentModel): StylesSnapshot => {
-  const styles = model.styles;
-  return styles === undefined ? { root: undefined } : { root: cloneElement(styles.element) };
+const captureBody = (model: DocumentModel, shadows: ShadowStore): readonly XmlNode[] =>
+  model
+    .body()
+    .element.children.map((child) => (child.kind === 'element' ? shadows.of(child).node : cloneNode(child)));
+
+const restoreBody = (
+  model: DocumentModel,
+  shadows: ShadowStore,
+  wanted: readonly XmlNode[],
+): void => {
+  const body = model.body().element;
+  const live = new Map<XmlNode, XmlElement>();
+  for (const child of body.children) {
+    if (child.kind === 'element') live.set(shadows.of(child).node, child);
+  }
+  const kept = new Set<XmlNode>();
+  const next = wanted.map((node): XmlNode => {
+    const current = live.get(node);
+    if (current !== undefined && !kept.has(current)) {
+      kept.add(current);
+      return current;
+    }
+    const created = cloneNode(node);
+    if (created.kind === 'element' && node.kind === 'element') shadows.adopt(created, node);
+    return created;
+  });
+  for (const child of body.children) {
+    if (kept.has(child)) continue;
+    child.parent = undefined;
+    if (child.kind === 'element') model.context.forgetSubtree(child);
+  }
+  body.children = next;
+  for (const child of next) child.parent = body;
 };
 
-const captureTheme = (model: DocumentModel): ThemeSnapshot => {
-  const theme = model.theme;
-  return theme === undefined ? { root: undefined } : { root: cloneElement(theme.element) };
-};
-
-const restoreTheme = (model: DocumentModel, snapshot: ThemeSnapshot): boolean => {
+const restoreTheme = (
+  model: DocumentModel,
+  snapshot: ThemeSnapshot,
+  shadows: ShadowStore,
+): boolean => {
   const theme = model.theme;
   if (theme === undefined || snapshot.root === undefined) return false;
   const live = theme.element;
-  const before = serializeXmlNode(live);
+  if (shadows.of(live).node === snapshot.root) return false;
   for (const child of live.children) child.parent = undefined;
   live.children = snapshot.root.children.map((node) => cloneNode(node));
   for (const child of live.children) child.parent = live;
   model.context.forgetSubtree(live);
-  return serializeXmlNode(live) !== before;
+  return true;
 };
 
 const backgroundElementOf = (model: DocumentModel): XmlElement | undefined => {
@@ -231,17 +261,21 @@ const restoreBackground = (model: DocumentModel, snapshot: BackgroundSnapshot): 
   return serializeXmlNode(root) !== before;
 };
 
-const restoreStyles = (model: DocumentModel, snapshot: StylesSnapshot): boolean => {
+const restoreStyles = (
+  model: DocumentModel,
+  snapshot: StylesSnapshot,
+  shadows: ShadowStore,
+): boolean => {
   const styles = model.styles;
   if (styles === undefined || snapshot.root === undefined) return false;
   const live = styles.element;
-  const before = serializeXmlNode(live);
+  if (shadows.of(live).node === snapshot.root) return false;
   for (const child of live.children) child.parent = undefined;
   live.children = snapshot.root.children.map((node) => cloneNode(node));
   for (const child of live.children) child.parent = live;
   model.context.forgetSubtree(live);
   styles.invalidate();
-  return serializeXmlNode(live) !== before;
+  return true;
 };
 
 const applyNumberingChildren = (
@@ -520,8 +554,11 @@ export const createEditSession = (
       event,
     };
   };
+  const shadows = new ShadowStore();
+  const cache = new LayoutCache(shadows);
+  const texts = new WeakMap<XmlElement, { readonly shadow: number; readonly text: string }>();
   let layoutOptions = initialLayoutOptions;
-  let result: LayoutResult = layoutDocument(model, layoutOptions);
+  let result: LayoutResult = layoutDocument(model, layoutOptions, cache);
   let index: PositionIndex = buildPositionIndex(result);
   let cachedSlots: readonly ParagraphSlot[] | undefined;
   let slotsAligned = true;
@@ -532,6 +569,9 @@ export const createEditSession = (
   let regionsStale = true;
   const bodyStoryId: StoryId = model.body().id;
   let bodyPosition: DocPos | undefined = undefined;
+
+  const shadowOf = (element: XmlElement | undefined): XmlElement | undefined =>
+    element === undefined ? undefined : shadows.of(element).node;
 
   const numberedCapture = (): NumberingSnapshot => {
     if (numberingStale) {
@@ -552,32 +592,34 @@ export const createEditSession = (
   const regionStoryIds = (): readonly StoryId[] =>
     index.stories.filter((story) => story.id !== bodyStoryId).map((story) => story.id);
 
+  const textOfElement = (element: XmlElement): string => {
+    const shadow = shadows.of(element).id;
+    const known = texts.get(element);
+    if (known !== undefined && known.shadow === shadow) return known.text;
+    const text = paragraphTextOf(model, element);
+    texts.set(element, { shadow, text });
+    return text;
+  };
+
   const buildSlots = (): readonly ParagraphSlot[] => {
     const containers = [
       ...collectContainers(model),
       ...collectRegionContainers(model, regionStoryIds()),
     ];
     const paired = pairContainers(containers, index.paragraphs);
-    // Now that each span knows its element, give it the text its positions index.
-    // Word stepping reads it, and rebuilding that text from the laid-out atoms
-    // instead loses every space the line breaker dropped at a wrap.
-    const texts = new Map<number, string>();
+    const paragraphs = [...index.paragraphs];
     for (const entry of paired.entries) {
-      texts.set(entry.span.index, paragraphTextOf(model, entry.element));
+      const at = entry.span.index;
+      const span = paragraphs[at];
+      if (span !== undefined) paragraphs[at] = { ...span, text: textOfElement(entry.element) };
     }
-    index = {
-      ...index,
-      paragraphs: index.paragraphs.map((span) => {
-        const text = texts.get(span.index);
-        return text === undefined ? span : { ...span, text };
-      }),
-    };
+    index = withParagraphs(index, paragraphs);
     const slots: ParagraphSlot[] = [];
     for (const entry of paired.entries) {
       const span = entry.span;
       slots.push({
         element: entry.element,
-        index: 0,
+        index: slots.length,
         span,
         start: span.start,
         textEnd: span.textEnd,
@@ -589,7 +631,7 @@ export const createEditSession = (
       });
     }
     slotsAligned = paired.aligned;
-    return slots.map((slot, index) => ({ ...slot, index }));
+    return slots;
   };
 
   const slots = (): readonly ParagraphSlot[] => {
@@ -599,10 +641,19 @@ export const createEditSession = (
 
   const slotOfPosition = (pos: DocPos): ParagraphSlot | undefined => {
     const list = slots();
+    let low = 0;
+    let high = list.length - 1;
     let found: ParagraphSlot | undefined;
-    for (const slot of list) {
-      if ((slot.start as number) <= (pos as number)) found = slot;
-      else break;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      const slot = list[middle];
+      if (slot === undefined) break;
+      if ((slot.start as number) <= (pos as number)) {
+        found = slot;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
     }
     if (found === undefined) return list[0];
     if ((pos as number) >= (found.end as number)) {
@@ -655,7 +706,7 @@ export const createEditSession = (
   };
 
   const relayout = (): LayoutResult => {
-    result = layoutDocument(model, layoutOptions);
+    result = layoutDocument(model, layoutOptions, cache);
     index = buildPositionIndex(result);
     markChanged();
     return result;
@@ -864,32 +915,28 @@ export const createEditSession = (
       return changed;
     },
     snapshot: (): EditSnapshot => ({
-      body: model.body().element.children.map((child) => cloneNode(child)),
+      body: captureBody(model, shadows),
       relationships: [...relationshipsOf(model)],
       numbering: numberedCapture(),
-      styles: captureStyles(model),
-      theme: captureTheme(model),
+      styles: { root: shadowOf(model.styles?.element) },
+      theme: { root: shadowOf(model.theme?.element) },
       background: captureBackground(model),
       regions: capturedRegions(),
       media: capturedMedia(model),
     }),
     restore: (snapshot) => {
-      const body = model.body().element;
-      for (const child of body.children) child.parent = undefined;
-      body.children = snapshot.body.map((node) => cloneNode(node));
-      for (const child of body.children) child.parent = body;
+      restoreBody(model, shadows, snapshot.body);
       if (restoreRegionParts(model, snapshot.regions)) regionsStale = true;
       restoreRelationships(model, snapshot.relationships);
       restoreMedia(model, snapshot.media);
-      restoreStyles(model, snapshot.styles);
-      restoreTheme(model, snapshot.theme);
+      restoreStyles(model, snapshot.styles, shadows);
+      restoreTheme(model, snapshot.theme, shadows);
       restoreBackground(model, snapshot.background);
       if (restoreNumbering(model, snapshot.numbering)) {
         model.invalidateNumbering();
         numberingStale = true;
       }
       if (restoreRegions(model, snapshot.regions)) regionsStale = true;
-      model.context.forgetSubtree(body);
       markChanged();
     },
     changeBackground: (write) => {
