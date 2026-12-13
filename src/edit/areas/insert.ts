@@ -6,7 +6,7 @@ import { createWElement, setWAttr } from '../../model/index.js';
 import { buildTextBoxDrawing } from '../../ooxml/drawing.js';
 import { twip, twipToEmu } from '../../units/index.js';
 import { appendRun, insertContainerAt, insertRunChildAt } from './content.js';
-import { nextDocPrId } from './object.js';
+import { nextDocPrId } from '../picture/target.js';
 import { docPos } from '../../layout/index.js';
 import { caretSelection } from '../selection.js';
 import { areaCommand, writingAt } from './support.js';

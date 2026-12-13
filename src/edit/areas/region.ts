@@ -6,7 +6,7 @@ import type { SectionProperties } from '../../model/index.js';
 import { RELATIONSHIP_TYPES } from '../../ooxml/namespaces.js';
 import { buildTextBoxDrawing } from '../../ooxml/drawing.js';
 import { twipToEmu, twip } from '../../units/index.js';
-import { nextDocPrId } from './object.js';
+import { nextDocPrId } from '../picture/target.js';
 import { createDeclaration, createDocument } from '../../ooxml/xml/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import { caretSelection } from '../selection.js';

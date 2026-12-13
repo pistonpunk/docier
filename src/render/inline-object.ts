@@ -25,6 +25,9 @@ export interface PageOrigin {
   readonly contentY: Mp;
   readonly contentWidth: Mp;
   readonly contentHeight: Mp;
+  readonly columnX: Mp;
+  readonly columnWidth: Mp;
+  readonly paragraphY?: Mp | undefined;
 }
 
 const aligned = (base: Mp, align: AnchorAlign, extent: Mp, size: Mp): Mp => {
@@ -40,7 +43,8 @@ const horizontalBase = (
   page: PageOrigin | undefined,
 ): Mp => {
   if (anchor.horizontal === 'page') return mp((page?.originX ?? line.box.x) as number);
-  if (anchor.horizontal === 'margin' || anchor.horizontal === 'column') {
+  if (anchor.horizontal === 'column') return page?.columnX ?? line.box.x;
+  if (anchor.horizontal === 'margin') {
     return mp((page?.contentX ?? line.box.x) as number);
   }
   return atom.x;
@@ -55,12 +59,13 @@ const verticalBase = (
   if (anchor.vertical === 'margin' || anchor.vertical === 'column') {
     return mp((page?.contentY ?? line.box.y) as number);
   }
-  return mp(line.box.y as number);
+  return page?.paragraphY ?? line.box.y;
 };
 
 const horizontalExtent = (anchor: ObjectAnchor, page: PageOrigin | undefined): Mp => {
   if (anchor.horizontal === 'page') return page?.originWidth ?? mp(0);
-  if (anchor.horizontal === 'margin' || anchor.horizontal === 'column') {
+  if (anchor.horizontal === 'column') return page?.columnWidth ?? mp(0);
+  if (anchor.horizontal === 'margin') {
     return page?.contentWidth ?? mp(0);
   }
   return mp(0);
@@ -151,6 +156,7 @@ export const missingImageLabel = (id: string | undefined): string =>
   id === undefined ? MISSING_IMAGE_LABEL : `${MISSING_IMAGE_LABEL}: ${id}`;
 
 export interface PlacedFloat {
+  readonly block: BlockFragment;
   readonly line: LineFragment;
   readonly run: LineRun;
   readonly atom: AtomPlacement;
@@ -181,7 +187,7 @@ export const floatsInPage = (page: PageFragment): readonly PlacedFloat[] => {
               atom.source.end <= candidate.source.end),
         );
         if (run === undefined) continue;
-        found.push({ line, run, atom, height: object.anchor.relativeHeight, order });
+        found.push({ block, line, run, atom, height: object.anchor.relativeHeight, order });
         order += 1;
       }
     }
@@ -192,7 +198,10 @@ export const floatsInPage = (page: PageFragment): readonly PlacedFloat[] => {
 export const floatsByStacking = (first: PlacedFloat, second: PlacedFloat): number =>
   first.height === second.height ? first.order - second.order : first.height - second.height;
 
-export const pageOriginOf = (page: PageFragment): PageOrigin => ({
+export const pageOriginOf = (page: PageFragment, block?: BlockFragment | undefined): PageOrigin => ({
+  columnX: block?.box.x ?? page.contentBox.x,
+  columnWidth: block?.box.width ?? page.contentBox.width,
+  paragraphY: block?.box.y,
   originX: page.page.x,
   originY: page.page.y,
   originWidth: page.page.width,

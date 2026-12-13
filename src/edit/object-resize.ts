@@ -3,7 +3,6 @@ import type { Mp } from '../units/index.js';
 import {
   MP_PER_POINT,
   MP_PER_TWIP,
-  fromCssPx,
   mp,
   mpToTwip,
   roundHalfEven,
@@ -27,8 +26,6 @@ export const HANDLE_CURSORS: Readonly<Record<ObjectHandle, string>> = {
 export const HANDLE_SIZE_PX = 8;
 
 export const HANDLE_HIT_RADIUS_PX = 12;
-
-export const RESIZE_DEAD_ZONE_PX = 3;
 
 export const MIN_OBJECT_MP: Mp = mp(MP_PER_POINT);
 
@@ -121,11 +118,6 @@ export const resizeObjectBox = (input: ObjectResizeInput): ObjectResizeResult =>
   };
 };
 
-export const transformOriginOf = (handle: ObjectHandle): string => {
-  const sign = SIGNS[handle];
-  return `${sign.x < 0 ? '100%' : '0%'} ${sign.y < 0 ? '100%' : '0%'}`;
-};
-
 export interface HandleBox {
   readonly left: number;
   readonly top: number;
@@ -184,111 +176,4 @@ export const commitSizeOf = (
     return undefined;
   }
   return { widthTwips, heightTwips };
-};
-
-export interface ObjectResizeGesture {
-  readonly document: Document;
-  readonly handle: ObjectHandle;
-  readonly box: Rect;
-  readonly zoom: number;
-  readonly clientX: number;
-  readonly clientY: number;
-  readonly target: HTMLElement | undefined;
-  readonly commit: (size: ObjectResizeCommit) => void;
-}
-
-interface PointerPoint {
-  readonly x: number;
-  readonly y: number;
-  readonly shift: boolean;
-}
-
-const pointOf = (event: Event): PointerPoint | undefined => {
-  const like = event as unknown as {
-    readonly clientX?: number;
-    readonly clientY?: number;
-    readonly shiftKey?: boolean;
-  };
-  if (typeof like.clientX !== 'number' || typeof like.clientY !== 'number') return undefined;
-  if (!Number.isFinite(like.clientX) || !Number.isFinite(like.clientY)) return undefined;
-  return { x: like.clientX, y: like.clientY, shift: like.shiftKey === true };
-};
-
-export const startObjectResize = (gesture: ObjectResizeGesture): void => {
-  const owner = gesture.document;
-  const zoom = gesture.zoom === 0 ? 1 : gesture.zoom;
-  const startX = gesture.clientX;
-  const startY = gesture.clientY;
-  let moved = false;
-  let result: ObjectResizeResult | undefined = undefined;
-
-  const preview = (next: ObjectResizeResult): void => {
-    const target = gesture.target;
-    if (target === undefined) return;
-    target.style.setProperty('transform-origin', transformOriginOf(gesture.handle));
-    target.style.setProperty(
-      'transform',
-      `scale(${String(next.scaleX)}, ${String(next.scaleY)})`,
-    );
-  };
-
-  const detach = (): void => {
-    owner.removeEventListener('pointermove', onMove);
-    owner.removeEventListener('pointerup', onFinish);
-    owner.removeEventListener('pointercancel', onCancel);
-    owner.removeEventListener('keydown', onKey);
-  };
-
-  const clear = (): void => {
-    const target = gesture.target;
-    if (target === undefined) return;
-    target.style.removeProperty('transform');
-    target.style.removeProperty('transform-origin');
-  };
-
-  const settle = (commit: boolean): void => {
-    detach();
-    clear();
-    if (!commit || !moved || result === undefined) return;
-    const size = commitSizeOf(gesture.box, result.box);
-    if (size === undefined) return;
-    gesture.commit(size);
-  };
-
-  function onMove(event: Event): void {
-    const point = pointOf(event);
-    if (point === undefined) return;
-    if (!moved) {
-      const travelled = Math.abs(point.x - startX) + Math.abs(point.y - startY);
-      if (travelled < RESIZE_DEAD_ZONE_PX) return;
-      moved = true;
-    }
-    event.preventDefault();
-    result = resizeObjectBox({
-      handle: gesture.handle,
-      box: gesture.box,
-      dx: fromCssPx(point.x - startX, zoom),
-      dy: fromCssPx(point.y - startY, zoom),
-      lockAspect: aspectLocked(gesture.handle, point.shift),
-    });
-    preview(result);
-  }
-
-  function onFinish(): void {
-    settle(true);
-  }
-
-  function onCancel(): void {
-    settle(false);
-  }
-
-  function onKey(event: Event): void {
-    if ((event as KeyboardEvent).key !== 'Escape') return;
-    settle(false);
-  }
-
-  owner.addEventListener('pointermove', onMove);
-  owner.addEventListener('pointerup', onFinish);
-  owner.addEventListener('pointercancel', onCancel);
-  owner.addEventListener('keydown', onKey);
 };

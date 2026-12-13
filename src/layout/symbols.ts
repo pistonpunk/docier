@@ -26,19 +26,17 @@ const WINGDINGS_2 = pairs(`4f✗ 50✓ 51☒ 52☑ 97● 98● 99◉ a2■ a3□
 
 const WEBDINGS = pairs(`34▸ 61✓ 63□ 67■ 6e● 72✗`);
 
-const TABLES: Readonly<Record<string, ReadonlyMap<number, string>>> = {
-  symbol: SYMBOL,
-  wingdings: WINGDINGS,
-  'wingdings 2': WINGDINGS_2,
-  webdings: WEBDINGS,
-};
+const TABLES: ReadonlyMap<string, ReadonlyMap<number, string>> = new Map([
+  ['symbol', SYMBOL],
+  ['wingdings', WINGDINGS],
+  ['wingdings 2', WINGDINGS_2],
+  ['webdings', WEBDINGS],
+]);
 
 const PRIVATE_USE = 0xf000;
 
-export const isSymbolFamily = (family: string): boolean => family.toLowerCase() in TABLES;
-
 export const symbolText = (family: string, text: string): string | undefined => {
-  const table = TABLES[family.toLowerCase()];
+  const table = TABLES.get(family.toLowerCase());
   if (table === undefined) return undefined;
   let out = '';
   let changed = false;

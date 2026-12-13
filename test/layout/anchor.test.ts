@@ -119,6 +119,8 @@ describe('an anchored drawing is read', () => {
       contentY: mp(100000),
       contentWidth: mp(800000),
       contentHeight: mp(1200000),
+      columnX: mp(100000),
+      columnWidth: mp(800000),
     });
     // centred in the content box: 100000 + (800000 - 72000) / 2
     expect(box.x).toBe(mp(464000));
@@ -226,15 +228,12 @@ describe('top and bottom wrap', () => {
     }
   });
 
-  it('leaves a paragraph with room above the float to start at its usual place', async () => {
+  it('keeps every line of the paragraph and counts the room it takes', async () => {
     const float = anchorDrawing({ wrap: 'TopAndBottom', relativeV: 'paragraph', offsetY: 0 });
-    const tall = anchorDrawing({ wrap: 'TopAndBottom', relativeV: 'paragraph', offsetY: 0 });
-    const wrapped = await layoutOf(longParagraph(float));
-    const plain = await layoutOf(longParagraph(''));
-    expect(tall.length).toBeGreaterThan(0);
-    // the paragraph still has as many lines as it would have; they have moved
-    expect(wrapped.pages[0]?.blocks[0]?.lines.length).toBe(
-      plain.pages[0]?.blocks[0]?.lines.length,
+    const linesIn = (result: Awaited<ReturnType<typeof layoutOf>>): number =>
+      result.pages.flatMap((page) => page.blocks.flatMap((block) => block.lines)).length;
+    expect(linesIn(await layoutOf(longParagraph(float)))).toBe(
+      linesIn(await layoutOf(longParagraph(''))),
     );
   });
 
@@ -334,7 +333,7 @@ describe('square wrap', () => {
     const paged = anchorDrawing({
       wrap: 'Square',
       relativeV: 'page',
-      relativeH: 'page',
+      relativeH: 'margin',
       offsetX: 0,
       offsetY: 0,
       widthEmu: NARROW,

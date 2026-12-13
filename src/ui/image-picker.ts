@@ -5,34 +5,12 @@ import type { ChromeContext } from './types.js';
 import { PICTURE_DIALOG_NAME } from './dialog-names.js';
 export { PICTURE_DIALOG_NAME };
 
-export {
-  ALLOWED_IMAGE_TYPES,
-  extensionOfType,
-  fitTwips,
-  naturalSizeOf,
-  typeOfFile,
-} from '../edit/image-file.js';
-
-import {
-  ALLOWED_IMAGE_TYPES,
-  DEFAULT_IMAGE_HEIGHT_TWIPS as DEFAULT_HEIGHT_TWIPS,
-  DEFAULT_IMAGE_WIDTH_TWIPS as DEFAULT_WIDTH_TWIPS,
-  extensionOfType,
-  fitTwips,
-  naturalSizeOf,
-  typeOfFile,
-} from '../edit/image-file.js';
+import type { InsertImageArgs } from '../edit/areas/picture.js';
+import { IMAGE_ACCEPT, imageArgsOf } from '../edit/image-file.js';
 
 export interface ImagePickerOptions {
   readonly context: ChromeContext;
-  readonly insert: (request: {
-    readonly bytes: Uint8Array;
-    readonly contentType: string;
-    readonly extension: string;
-    readonly widthTwips: number;
-    readonly heightTwips: number;
-    readonly name: string;
-  }) => void;
+  readonly insert: (request: InsertImageArgs) => void;
   readonly pick?: ((accept: string) => Promise<File | undefined>) | undefined;
 }
 
@@ -50,7 +28,7 @@ export const createImagePicker = (options: ImagePickerOptions): ImagePickerHandl
 
   const input = doc.createElement('input');
   input.type = 'file';
-  input.accept = Object.keys(ALLOWED_IMAGE_TYPES).join(',');
+  input.accept = IMAGE_ACCEPT;
   input.setAttribute('data-docier-part', 'picture-input');
   input.hidden = true;
   input.style.position = 'fixed';
@@ -62,29 +40,12 @@ export const createImagePicker = (options: ImagePickerOptions): ImagePickerHandl
   };
 
   const accept = async (file: File): Promise<void> => {
-    const contentType = typeOfFile(file);
-    if (contentType === '') {
-      announce(dialogText(context, 'ui.picture.unsupported', `${file.name} is not a picture this build can insert`));
+    const args = await imageArgsOf(file).catch(() => undefined);
+    if (args === undefined) {
+      announce(dialogText(context, 'ui.picture.unsupported', `${file.name} cannot be read as a picture`));
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.byteLength === 0) {
-      announce(dialogText(context, 'ui.picture.empty', `${file.name} is empty`));
-      return;
-    }
-    const natural = await naturalSizeOf(bytes);
-    const size =
-      natural === undefined
-        ? { widthTwips: DEFAULT_WIDTH_TWIPS, heightTwips: DEFAULT_HEIGHT_TWIPS }
-        : fitTwips(natural.width, natural.height);
-    options.insert({
-      bytes,
-      contentType,
-      extension: extensionOfType(contentType) ?? 'png',
-      widthTwips: size.widthTwips,
-      heightTwips: size.heightTwips,
-      name: file.name === '' ? 'Picture' : file.name,
-    });
+    options.insert(args);
   };
 
   store.listen(input, 'change', () => {

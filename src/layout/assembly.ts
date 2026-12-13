@@ -10,7 +10,7 @@ import type { LineGeometry, PlacedAtom } from './line-geometry.js';
 import { geometryOfPlaced, lineEndOf, placeAtoms } from './line-geometry.js';
 import { justifyPlaced, shiftPlaced } from './justify.js';
 import type { ParagraphFormat } from './format.js';
-import type { ForcedBreak } from './types.js';
+import type { AnchorAlign, ForcedBreak } from './types.js';
 
 export interface LaidLine {
   readonly start: number;
@@ -21,6 +21,8 @@ export interface LaidLine {
   readonly justified: boolean;
   readonly breakAfter: ForcedBreak;
   readonly textOrigin: Mp;
+  readonly lead: Mp;
+  readonly trail: Mp;
 }
 
 export interface NumberingPlacement {
@@ -58,7 +60,7 @@ const hyphenAtomOf = (atom: Atom): Atom | undefined => {
 };
 
 const HYPHEN_TEXT = '-';
-const SIDE_GAP_MP = mp(1000);
+const DEFAULT_GAP = mp(9000);
 
 export interface SideBand {
   readonly side: 'left' | 'right';
@@ -69,29 +71,95 @@ export interface SideBand {
 
 const WRAPPING: ReadonlySet<string> = new Set(['square', 'tight', 'through']);
 
+export interface BandFrame {
+  readonly left: Mp;
+  readonly width: Mp;
+}
+
+export const alignedOffset = (align: AnchorAlign | undefined, span: Mp, size: Mp): number =>
+  align === 'center' ? (span - size) / 2 : align === 'end' ? span - size : 0;
+
+export const bandOfFloat = (
+  left: Mp,
+  width: Mp,
+  gap: Mp,
+  frame: BandFrame,
+): Pick<SideBand, 'side' | 'extent'> => {
+  const distance = gap > 0 ? gap : DEFAULT_GAP;
+  const before = left - frame.left;
+  const after = frame.left + frame.width - (left + width);
+  return before <= after
+    ? { side: 'left', extent: mp(Math.max(0, before + width + distance)) }
+    : { side: 'right', extent: mp(Math.max(0, after + width + distance)) };
+};
+
 const sideBandsOf = (
   measured: readonly MeasuredAtom[],
   contentX: Mp,
   contentWidth: Mp,
 ): readonly SideBand[] => {
   const bands: SideBand[] = [];
-  const boxCentre = mp(contentX + contentWidth / 2);
   for (const item of measured) {
     const object = item.atom.object;
     const anchor = object?.anchor;
     if (object === undefined || anchor === undefined) continue;
     if (!WRAPPING.has(anchor.wrap)) continue;
-    if (anchor.vertical !== 'paragraph') continue;
-    const top = mp(anchor.y);
-    const centre = mp(contentX + anchor.x + object.width / 2);
+    if (anchor.vertical !== 'paragraph' || anchor.horizontal === 'page') continue;
+    const left =
+      contentX +
+      (anchor.alignX === undefined
+        ? anchor.x
+        : alignedOffset(anchor.alignX, contentWidth, object.width));
     bands.push({
-      side: centre <= boxCentre ? 'left' : 'right',
-      top,
-      bottom: mp(top + object.height),
-      extent: mp(object.width + SIDE_GAP_MP),
+      ...bandOfFloat(mp(left), object.width, anchor.gap, { left: contentX, width: contentWidth }),
+      top: mp(anchor.y),
+      bottom: mp(anchor.y + object.height),
     });
   }
   return bands;
+};
+
+const spaced = (line: LaidLine, lead: number, trail: number): LaidLine => ({
+  ...line,
+  lead: mp(line.lead + lead),
+  trail: mp(line.trail + trail),
+  geometry: {
+    ...line.geometry,
+    height: mp(line.geometry.height + lead + trail),
+    aboveBaseline: mp(line.geometry.aboveBaseline + lead),
+    belowBaseline: mp(line.geometry.belowBaseline + trail),
+  },
+});
+
+const clearOfPictures = (
+  lines: readonly LaidLine[],
+  measured: readonly MeasuredAtom[],
+): readonly LaidLine[] => {
+  const pictures: { readonly top: number; readonly bottom: number }[] = [];
+  for (const item of measured) {
+    const object = item.atom.object;
+    const anchor = object?.anchor;
+    if (object === undefined || anchor === undefined) continue;
+    if (anchor.wrap !== 'topAndBottom' || anchor.vertical !== 'paragraph') continue;
+    pictures.push({ top: anchor.y, bottom: anchor.y + object.height });
+  }
+  if (pictures.length === 0) return lines;
+  const out: LaidLine[] = [];
+  let y = 0;
+  for (const line of lines) {
+    const height = line.geometry.height;
+    let lead = 0;
+    for (const picture of [...pictures].sort((first, second) => first.top - second.top)) {
+      if (picture.bottom <= y + lead || picture.top >= y + lead + height) continue;
+      lead = picture.bottom - y;
+    }
+    out.push(lead === 0 ? line : spaced(line, lead, 0));
+    y += lead + height;
+  }
+  const last = out[out.length - 1];
+  const end = Math.max(...pictures.map((picture) => picture.bottom));
+  if (last !== undefined && end > y) out[out.length - 1] = spaced(last, 0, end - y);
+  return out;
 };
 
 export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[] => {
@@ -110,26 +178,29 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
     ...sideBandsOf(measured, contentX, contentWidth),
     ...(request.externalBands ?? []),
   ];
+  const lineHeight = request.fallbackBox.aboveBaseline + request.fallbackBox.belowBaseline;
+  const leftmost = Math.min(origin, numbering === undefined ? firstLineOrigin : (numbering.prefix[0]?.x ?? origin));
+  const insetsAt = (lineIndex: number): { readonly left: number; readonly right: number } => {
+    const top = lineHeight * lineIndex;
+    const bottom = top + lineHeight;
+    let left = 0;
+    let right = 0;
+    for (const band of floatBands) {
+      if (band.bottom <= top || band.top >= bottom) continue;
+      if (band.side === 'left') left = Math.max(left, contentX + band.extent - leftmost);
+      else right = Math.max(right, band.extent - format.indentEnd);
+    }
+    return { left, right };
+  };
   const bandFor =
     floatBands.length === 0
       ? undefined
       : (lineIndex: number, fallback: LineBand): LineBand => {
-          const lineHeight = mp(request.fallbackBox.aboveBaseline + request.fallbackBox.belowBaseline);
-          const top = mp(lineHeight * lineIndex);
-          const bottom = mp(top + lineHeight);
-          let band = fallback;
-          for (const floatBand of floatBands) {
-            if (floatBand.bottom <= top || floatBand.top >= bottom) continue;
-            if (floatBand.side === 'left') {
-              const shifted = mp(band.origin + floatBand.extent);
-              const shrunk = mp(band.available - floatBand.extent);
-              if (shrunk > 0) band = { origin: shifted, available: shrunk };
-              continue;
-            }
-            const shrunk = mp(band.available - floatBand.extent);
-            if (shrunk > 0) band = { origin: band.origin, available: shrunk };
-          }
-          return band;
+          const inset = insetsAt(lineIndex);
+          const available = fallback.available - inset.left - inset.right;
+          return available <= 0
+            ? fallback
+            : { origin: mp(fallback.origin + inset.left), available: mp(available) };
         };
 
   const breaks: readonly BreakLine[] = greedyBreaker.breakParagraph({
@@ -184,7 +255,13 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
       if (alignmentShift !== 0) placed = shiftPlaced(placed, alignmentShift);
     }
 
-    const prefix = index === 0 && numbering !== undefined ? numbering.prefix : [];
+    const pushed = mp(lineOrigin - fallbackBand.origin);
+    const prefix =
+      index === 0 && numbering !== undefined
+        ? pushed === 0
+          ? numbering.prefix
+          : shiftPlaced(numbering.prefix, pushed)
+        : [];
     const withPrefix = prefix.length === 0 ? placed : [...prefix, ...placed];
     const geometryOrigin = prefix[0]?.x ?? lineOrigin;
 
@@ -194,11 +271,13 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
       placed,
       prefix,
       geometry: geometryOfPlaced(withPrefix, request.fallbackBox, geometryOrigin),
+      lead: mp(0),
+      trail: mp(0),
       justified: stretches,
       breakAfter: line.forced,
       textOrigin: mp(lineOrigin + alignmentShift),
     });
   }
 
-  return lines;
+  return clearOfPictures(lines, measured);
 };

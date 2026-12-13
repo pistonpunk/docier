@@ -1,11 +1,12 @@
 import type { CommandRegistry, ExecuteOptions, TextAffinity } from '../api/types.js';
-import type { DocPos, DocRange, StoryId } from '../layout/index.js';
+import type { DocPos, DocRange, Rect, StoryId } from '../layout/index.js';
 import { docPos } from '../layout/index.js';
-import { fromCssPx, toCssPx } from '../units/index.js';
+import type { Mp } from '../units/index.js';
+import { MP_PER_POINT, fromCssPx, mp, toCssPx } from '../units/index.js';
 import { ATTR } from '../render/dom.js';
 import type { PagePoint } from './caret.js';
 import type { ClipboardDataLike } from './clipboard/types.js';
-import { firstImageFile, imageArgsOf } from './image-file.js';
+import { imageArgsOf, imageFilesOf } from './image-file.js';
 import { listKindAt } from './list.js';
 import type { HandleBox, ObjectHandle } from './object-resize.js';
 import {
@@ -14,10 +15,12 @@ import {
   OBJECT_HANDLES,
   handleAtPoint,
   handlePointsOf,
-  startObjectResize,
+  aspectLocked,
+  commitSizeOf,
+  resizeObjectBox,
 } from './object-resize.js';
 import type { ObjectBox } from './objects.js';
-import { clearObjectSelection, findObjectBox, objectBoxAt, objectSelectionOf } from './objects.js';
+import { clearObjectSelection, findObjectBox, objectBoxAt, objectPageOf, objectSelectionOf } from './objects.js';
 import { tableIndentOf } from './areas/table-format.js';
 import { cellTrailOf } from './scope.js';
 import type { EditSelection } from './selection.js';
@@ -25,7 +28,7 @@ import { isCollapsed, rangeAsDocRange } from './selection.js';
 import type { EditSession } from './session.js';
 import type { DragPoint } from './view/drag.js';
 import { startDrag } from './view/drag.js';
-import type { Geometry, LocatedPoint } from './view/geometry.js';
+import type { Geometry, LocatedPoint, PageView } from './view/geometry.js';
 import { createGeometry } from './view/geometry.js';
 import { hitAt, lineAtPoint, tablesOf } from './view/hit.js';
 import { actionFor, commandForInput, keyNameOf } from './view/keys.js';
@@ -69,6 +72,8 @@ const LONG_PRESS_MS = 450;
 const EDGE_TOLERANCE_PX = 4;
 const MARGIN_SLACK_PX = 12;
 const REVEAL_MARGIN_PX = 24;
+const SNAP_PX = 6;
+const MP_PER_CM = (MP_PER_POINT * 72) / 2.54;
 const FIELD_FILL = ' ';
 
 const dataOf = (event: Event, key: 'clipboardData' | 'dataTransfer'): ClipboardDataLike | undefined =>
@@ -156,7 +161,37 @@ export const attachInput = (host: InputHost): InputHandle => {
     });
     handles.set(name, node);
   }
-  overlay.append(selectionLayer, composing, caret.element, dropCaret, objectFrame, ...handles.values());
+  const label = owner.createElement('div');
+  label.className = 'docier-object-size';
+  styleOf(label, {
+    position: 'absolute',
+    display: 'none',
+    transform: 'translateX(-50%)',
+    padding: '3px 8px',
+    'border-radius': '4px',
+    'background-color': '#202124',
+    color: '#ffffff',
+    font: '500 12px/16px system-ui, sans-serif',
+    'white-space': 'nowrap',
+  });
+  const guide = owner.createElement('div');
+  guide.className = 'docier-object-guide';
+  styleOf(guide, {
+    position: 'absolute',
+    display: 'none',
+    width: '1px',
+    'background-color': 'var(--docier-accent, #1a73e8)',
+  });
+  overlay.append(
+    selectionLayer,
+    composing,
+    caret.element,
+    dropCaret,
+    objectFrame,
+    ...handles.values(),
+    guide,
+    label,
+  );
   host.rendered.appendChild(overlay);
 
   const field = owner.createElement('textarea');
@@ -301,7 +336,7 @@ export const attachInput = (host: InputHost): InputHandle => {
   const objectBox = (): HandleBox | undefined => {
     const id = selectedObject();
     const session = host.session;
-    const found = id === undefined || session === undefined ? undefined : findObjectBox(session.layout, id);
+    const found = id === undefined || session === undefined ? undefined : findObjectBox(session, id, objectPageOf(session));
     const page = found === undefined ? undefined : geometry.page(found.page);
     if (found === undefined || page === undefined) return undefined;
     return {
@@ -404,10 +439,27 @@ export const attachInput = (host: InputHost): InputHandle => {
 
   const hitClient = (x: number, y: number): Hit | undefined => hitIn(geometry.locate(x, y));
 
-  const objectAt = (located: LocatedPoint | undefined): ObjectBox | undefined =>
-    located === undefined || !located.inside
-      ? undefined
-      : objectBoxAt(located.page.fragment, located.point);
+  const overText = (located: LocatedPoint): boolean => {
+    const session = host.session;
+    if (session === undefined) return false;
+    const { x, y } = located.point;
+    return session.index.linesOnPage(located.page.index, activeStory()).some(
+      (line) =>
+        y >= line.box.y &&
+        y <= line.box.y + line.box.height &&
+        line.fragment.runs.some(
+          (run) => run.text.trim() !== '' && x >= run.x && x <= run.x + run.width,
+        ),
+    );
+  };
+
+  const objectAt = (located: LocatedPoint | undefined): ObjectBox | undefined => {
+    const session = host.session;
+    if (session === undefined || located === undefined || !located.inside) return undefined;
+    const found = objectBoxAt(session, located.page.fragment, located.point);
+    if (found === undefined || !found.behind || found.objectId === selectedObject()) return found;
+    return overText(located) ? undefined : found;
+  };
 
   const objectHandleAt = (x: number, y: number): ObjectHandle | undefined => {
     const box = host.editable ? objectBox() : undefined;
@@ -610,29 +662,122 @@ export const attachInput = (host: InputHost): InputHandle => {
     });
   };
 
-  const objectElement = (id: string): HTMLElement | undefined => {
-    for (const node of host.rendered.querySelectorAll<HTMLElement>(`[${ATTR.objectId}]`)) {
-      if (node.getAttribute(ATTR.objectId) === id) return node;
-    }
-    return undefined;
+  const sizeText = (box: Rect): string => {
+    const side = (value: number): string => (value / MP_PER_CM).toFixed(1);
+    return `${side(box.width)} × ${side(box.height)} cm`;
+  };
+
+  const showLabel = (text: string | undefined): void => {
+    const box = text === undefined ? undefined : objectBox();
+    label.style.display = box === undefined ? 'none' : 'block';
+    if (box === undefined || text === undefined) return;
+    label.textContent = text;
+    styleOf(label, {
+      left: px(box.left + box.width / 2),
+      top: px(box.top + box.height + 8),
+    });
   };
 
   const dragObjectHandle = (event: PointerEvent, handle: ObjectHandle): void => {
     const id = selectedObject();
     const session = host.session;
-    const found = id === undefined || session === undefined ? undefined : findObjectBox(session.layout, id);
+    const found =
+      id === undefined || session === undefined
+        ? undefined
+        : findObjectBox(session, id, objectPageOf(session));
     if (id === undefined || found === undefined) return;
-    startObjectResize({
-      document: owner,
-      handle,
-      box: found.box,
-      zoom: host.zoom,
-      clientX: event.clientX,
-      clientY: event.clientY,
-      target: objectElement(id),
-      commit: ({ widthTwips, heightTwips }) => {
-        run('object.setSize', { objectId: id, widthTwips, heightTwips });
-        refresh();
+    gestures += 1;
+    let moved = false;
+    const zoom = host.zoom === 0 ? 1 : host.zoom;
+    host.root.setAttribute('data-docier-dragging', handle);
+    startDrag(event, { ...dragOptions, autoscroll: false }, {
+      move: (point) => {
+        const dx = point.x - event.clientX;
+        const dy = point.y - event.clientY;
+        if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        moved = true;
+        const next = resizeObjectBox({
+          handle,
+          box: found.box,
+          dx: fromCssPx(dx, zoom),
+          dy: fromCssPx(dy, zoom),
+          lockAspect: aspectLocked(handle, point.shift),
+        }).box;
+        const size = commitSizeOf(found.box, next);
+        if (size === undefined) return;
+        run('object.setSize', { objectId: id, ...size }, inGesture('picture'));
+        const shifted = next.x !== found.box.x || next.y !== found.box.y;
+        if (found.floating && shifted) {
+          run(
+            'object.move',
+            { objectId: id, page: found.page, x: next.x, y: next.y },
+            inGesture('picture'),
+          );
+        }
+        showLabel(sizeText(next));
+      },
+      end: (_point, cancelled) => {
+        host.root.removeAttribute('data-docier-dragging');
+        showLabel(undefined);
+        if (cancelled && moved) run('history.undo');
+      },
+    });
+  };
+
+  const showGuide = (page: PageView | undefined, x: Mp | undefined): void => {
+    if (page === undefined || x === undefined) {
+      guide.style.display = 'none';
+      return;
+    }
+    const box = page.fragment.page;
+    const top = geometry.place(page, x, box.y);
+    styleOf(guide, {
+      display: 'block',
+      left: px(top.left),
+      top: px(top.top),
+      height: px(geometry.px(box.height)),
+    });
+  };
+
+  const moveFloating = (event: PointerEvent, object: ObjectBox): void => {
+    const start = geometry.locate(event.clientX, event.clientY);
+    if (start === undefined) return;
+    const holdX = start.point.x - object.box.x;
+    const holdY = start.point.y - object.box.y;
+    let moved = false;
+    gestures += 1;
+    startDrag(event, dragOptions, {
+      move: (point) => {
+        const away = Math.hypot(point.x - event.clientX, point.y - event.clientY);
+        if (!moved && away < DRAG_THRESHOLD_PX) return;
+        const at = geometry.locate(point.x, point.y);
+        if (at === undefined) return;
+        moved = true;
+        const sheet = at.page.fragment;
+        const width = object.box.width;
+        const keep = (value: number, from: number, size: number, own: number): number =>
+          Math.min(Math.max(value, from), Math.max(from, from + size - own));
+        let x = keep(at.point.x - holdX, sheet.page.x, sheet.page.width, width);
+        const y = keep(at.point.y - holdY, sheet.page.y, sheet.page.height, object.box.height);
+        const content = sheet.contentBox;
+        const reach = fromCssPx(SNAP_PX, host.zoom === 0 ? 1 : host.zoom);
+        const snaps = [
+          { x: content.x, at: content.x },
+          { x: content.x + (content.width - width) / 2, at: content.x + content.width / 2 },
+          { x: content.x + content.width - width, at: content.x + content.width },
+        ];
+        const snap = point.shift ? undefined : snaps.find((entry) => Math.abs(entry.x - x) <= reach);
+        if (snap !== undefined) x = snap.x;
+        run(
+          'object.move',
+          { objectId: object.objectId, page: sheet.index, x, y },
+          inGesture('picture'),
+        );
+        showGuide(at.page, snap === undefined ? undefined : mp(Math.round(snap.at)));
+      },
+      end: (_point, cancelled) => {
+        showGuide(undefined, undefined);
+        if (cancelled && moved) run('history.undo');
       },
     });
   };
@@ -714,10 +859,13 @@ export const attachInput = (host: InputHost): InputHandle => {
     if (object !== undefined) {
       const additive = primary && (event.shiftKey || event.metaKey || event.ctrlKey);
       if (additive || selectedObject() !== object.objectId) {
-        run('object.select', { objectId: object.objectId, additive });
+        run('object.select', { objectId: object.objectId, page: object.page });
       }
       refresh();
-      if (primary && host.editable) movePiece(event, object.range, () => undefined);
+      if (primary && host.editable) {
+        if (object.floating) moveFloating(event, object);
+        else movePiece(event, object.range, () => undefined);
+      }
       return;
     }
     const edge = primary && count === 1 ? edgeAt(located) : undefined;
@@ -790,7 +938,7 @@ export const attachInput = (host: InputHost): InputHandle => {
     const located = geometry.locate(event.clientX, event.clientY);
     if (located === undefined) return;
     const object = objectAt(located);
-    if (object !== undefined) run('object.select', { objectId: object.objectId });
+    if (object !== undefined) run('object.select', { objectId: object.objectId, page: object.page });
     else {
       dropObject();
       const region = regionAt(located);
@@ -996,15 +1144,16 @@ export const attachInput = (host: InputHost): InputHandle => {
   });
 
   const insertImage = (data: ClipboardDataLike, at: DocPos | undefined): boolean => {
-    const file = firstImageFile(data.files);
-    if (file === undefined) return false;
-    void imageArgsOf(file)
-      .catch(() => undefined)
-      .then((args) => {
-        if (args === undefined || disposed) return;
-        if (at !== undefined) run('selection.setCaret', { pos: at });
-        run('object.insertImage', args);
-      });
+    const files = imageFilesOf(data.files);
+    if (files.length === 0) return false;
+    void (async () => {
+      if (at !== undefined) run('selection.setCaret', { pos: at });
+      for (const file of files) {
+        const args = await imageArgsOf(file).catch(() => undefined);
+        if (disposed) return;
+        if (args !== undefined) run('object.insertImage', args);
+      }
+    })();
     return true;
   };
 

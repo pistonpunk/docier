@@ -237,7 +237,7 @@ describe('deliberately unavailable commands', () => {
     expect(reasonOf(handle, 'docier.command.table.insertRowsBelow')).toContain(
       'Place the caret inside a table',
     );
-    expect(reasonOf(handle, 'docier.command.object.insertImage')).toContain('needs the bytes of a picture');
+    expect(reasonOf(handle, 'docier.command.object.insertImage')).toContain('Choose a picture file');
     expect(reasonOf(handle, 'docier.command.object.insertChart')).toContain('cannot author a chart part');
     expect(reasonOf(handle, 'docier.command.insert.closeHeaderFooter')).toContain('not in a header');
     expect(reasonOf(handle, 'docier.command.numbering.cleanup')).toContain('w:abstractNum');

@@ -35,7 +35,7 @@ export class NumberingCounters {
       this.started.add(numId);
       const from = source.restartsFrom;
       if (from !== undefined) {
-        for (let level = from; level <= MAX_NUMBERING_LEVEL; level += 1) slots[level] = undefined;
+        for (let level = clampLevel(from); level <= MAX_NUMBERING_LEVEL; level += 1) slots[level] = undefined;
       }
     }
     const level = clampLevel(ilvl);

@@ -118,6 +118,7 @@ export interface IngestOptions {
   readonly theme?: ThemeResolution | undefined;
   readonly hash?: Hasher;
   readonly cache?: LayoutCache | undefined;
+  readonly scope?: string | undefined;
 }
 
 const MARK_POSITION = 1;
@@ -179,6 +180,7 @@ const itemFromContent = (
   content: unknown,
   format: RunFormat,
   start: DocPos,
+  scope: string | undefined,
 ): IngestedItem | undefined => {
   if (content instanceof TextContent) {
     if (content.value.length === 0) return undefined;
@@ -227,7 +229,7 @@ const itemFromContent = (
       start,
       'none',
       0,
-      objectPlacementOf(content.element, content.id),
+      objectPlacementOf(content.element, content.id, scope),
       undefined,
       content.element,
     );
@@ -598,7 +600,7 @@ const ingestContent = (
       if (content instanceof DrawingContent && content.textboxParagraphs.length > 0) {
         hasTextBox = true;
       }
-      absorb(itemFromContent(content, runFormat, docPos(cursor)));
+      absorb(itemFromContent(content, runFormat, docPos(cursor), options.scope));
     };
 
     const suppressed = runFormat.hidden || substitution?.suppressed.has(run) === true;

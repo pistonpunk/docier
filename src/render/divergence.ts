@@ -649,6 +649,8 @@ export const detectDivergence = (
       contentY: page.contentBox.y,
       contentWidth: page.contentBox.width,
       contentHeight: page.contentBox.height,
+      columnX: page.contentBox.x,
+      columnWidth: page.contentBox.width,
     };
     for (const atom of line.atoms) {
       const object = atom.object;

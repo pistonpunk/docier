@@ -3,7 +3,7 @@ import { documentCommands } from './document.js';
 import type { DocumentAreaHost } from './document.js';
 import { insertCommands } from './insert.js';
 import { numberingCommands } from './numbering.js';
-import { objectCommands } from './object.js';
+import { pictureCommands } from './picture.js';
 import { pageCommands } from './page.js';
 import { paragraphCommands } from './paragraph.js';
 import { regionCommands } from './region.js';
@@ -24,7 +24,7 @@ export { styleCommands } from './style.js';
 export { regionCommands } from './region.js';
 export { insertCommands } from './insert.js';
 export { numberingCommands } from './numbering.js';
-export { objectCommands } from './object.js';
+export { pictureCommands } from './picture.js';
 export { tableCommands } from './table.js';
 export { themeCommands } from './theme.js';
 export { unsupportedCommands } from './unsupported.js';
@@ -37,7 +37,7 @@ export const areaCommands = (host: AreaHost): readonly CommandDefinition<never, 
   ...insertCommands(host),
   ...numberingCommands(host),
   ...tableCommands(host),
-  ...objectCommands(host),
+  ...pictureCommands(host),
   ...regionCommands(host),
   ...themeCommands(host),
   ...unsupportedCommands(host),

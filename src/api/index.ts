@@ -17,4 +17,5 @@ export type { BusError, EventBusHandle, EventBusOptions, ListenerInfo } from './
 export { createHistory } from './history.js';
 export type { History, HistoryEntry, HistoryEntryInit, HistoryOptions } from './history.js';
 export { createEditor, editorHandleFor } from './editor.js';
+export { packageImageProvider } from './package-images.js';
 export type { EditorHandle, EditorMountOptions } from './editor.js';

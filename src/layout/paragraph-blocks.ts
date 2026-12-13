@@ -156,6 +156,17 @@ const hashAtom = (hasher: Hasher, atom: Atom): void => {
   hasher.field(atom.object?.crop?.width);
   hasher.field(atom.object?.crop?.height);
   hasher.field(atom.object?.rotationMilliDegrees);
+  const anchor = atom.object?.anchor;
+  if (anchor === undefined) return;
+  hasher.field(anchor.x);
+  hasher.field(anchor.y);
+  hasher.field(anchor.alignX);
+  hasher.field(anchor.alignY);
+  hasher.field(anchor.horizontal);
+  hasher.field(anchor.vertical);
+  hasher.field(anchor.wrap);
+  hasher.field(anchor.gap);
+  hasher.field(String(anchor.behind));
 };
 
 const LEADER_CHARACTERS: Readonly<Record<string, string>> = {

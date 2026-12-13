@@ -22,6 +22,7 @@ import type { ThemeResolution } from './format.js';
 import { DEFAULT_FONT_SIZE, fallbackRunFormat, runFormatOf } from './format.js';
 import type { ParagraphWidths, PreparedParagraph } from './paragraph-blocks.js';
 import { buildParagraphBlock, prepareParagraphs, widthsOfPrepared } from './paragraph-blocks.js';
+import { alignedOffset, bandOfFloat } from './assembly.js';
 import type { SideBand } from './assembly.js';
 import type { PreparedTable, TablePrepareRequest } from './table-prepare.js';
 import { prepareTables } from './table-prepare.js';
@@ -632,8 +633,6 @@ export const layoutDocument = (
       readonly page: number;
       readonly top: Mp;
       readonly bottom: Mp;
-      readonly left: Mp;
-      readonly right: Mp;
       readonly side: 'left' | 'right';
       readonly extent: Mp;
     }[] = [];
@@ -657,19 +656,30 @@ export const layoutDocument = (
               : anchor.vertical === 'page'
                 ? (state?.page.y ?? mp(0))
                 : (state?.contentBox.y ?? mp(0));
-          const originX = anchor.horizontal === 'page' ? (state?.page.x ?? mp(0)) : (state?.contentBox.x ?? mp(0));
-          const top = mp(originY + anchor.y);
-          const left = mp(originX + anchor.x);
-          const centre = mp(left + object.width / 2);
-          const boxCentre = mp((state?.contentBox.x ?? mp(0)) + (state?.contentBox.width ?? mp(0)) / 2);
+          const content = state?.contentBox;
+          const frame = { left: content?.x ?? mp(0), width: content?.width ?? mp(0) };
+          const base =
+            anchor.horizontal === 'page'
+              ? { left: state?.page.x ?? mp(0), width: state?.page.width ?? mp(0) }
+              : frame;
+          const span = anchor.vertical === 'page' ? state?.page.height : content?.height;
+          const top = mp(
+            originY +
+              (anchor.alignY === undefined
+                ? anchor.y
+                : alignedOffset(anchor.alignY, span ?? mp(0), object.height)),
+          );
+          const left = mp(
+            base.left +
+              (anchor.alignX === undefined
+                ? anchor.x
+                : alignedOffset(anchor.alignX, base.width, object.width)),
+          );
           placedFloats.push({
             page: piece.page,
             top,
             bottom: mp(top + object.height),
-            left,
-            right: mp(left + object.width),
-            side: centre <= boxCentre ? 'left' : 'right',
-            extent: mp(object.width + 1000),
+            ...bandOfFloat(left, object.width, anchor.gap, frame),
           });
         }
       }
@@ -703,25 +713,19 @@ export const layoutDocument = (
       }
       for (const [id, entry] of byTable) {
         const state = pageState(entry.page);
-        const boxCentre = mp(
-          (state?.contentBox.x ?? mp(0)) + (state?.contentBox.width ?? mp(0)) / 2,
-        );
-        const centre = mp(entry.left + (entry.right - entry.left) / 2);
-        const side: 'left' | 'right' = centre <= boxCentre ? 'left' : 'right';
+        const frame = {
+          left: state?.contentBox.x ?? mp(0),
+          width: state?.contentBox.width ?? mp(0),
+        };
+        const width = mp(entry.right - entry.left);
         const position = floatingById.get(id);
-        const gap =
-          position === undefined
-            ? DEFAULT_FLOAT_GAP
-            : (side === 'left' ? position.rightFromText : position.leftFromText) ??
-              DEFAULT_FLOAT_GAP;
+        const near = bandOfFloat(entry.left, width, DEFAULT_FLOAT_GAP, frame);
+        const gap = near.side === 'left' ? position?.rightFromText : position?.leftFromText;
         placedFloats.push({
           page: entry.page,
           top: entry.top,
           bottom: entry.bottom,
-          left: entry.left,
-          right: entry.right,
-          side,
-          extent: mp(entry.right - entry.left + (gap as number)),
+          ...bandOfFloat(entry.left, width, gap ?? DEFAULT_FLOAT_GAP, frame),
         });
       }
     }
@@ -757,10 +761,13 @@ export const layoutDocument = (
   let appliedBands: ReadonlyMap<number, readonly SideBand[]> = new Map();
   const applyBands = (bands: ReadonlyMap<number, readonly SideBand[]>): boolean => {
     if (bandsEqual(appliedBands, bands)) return false;
+    const stale = [...appliedBands.keys()].filter((index) => !bands.has(index));
     appliedBands = bands;
-    for (const [index, list] of bands) {
+    for (const index of [...bands.keys(), ...stale]) {
+      const list = bands.get(index);
       const preparedEntry = prepared[index];
-      const box = contentBoxOf(sections[0]);
+      const owner = sectionOfBlock(sections, index) ?? sections[0];
+      const box = contentBoxOf(owner);
       if (preparedEntry === undefined) continue;
       paragraphBlocks[index] = buildParagraphBlock(
         preparedEntry,
@@ -768,7 +775,7 @@ export const layoutDocument = (
         box.width,
         {
           defaultTabStop: defaultTabStopMp,
-          documentGrid: gridWithPitch(sections[0]?.documentGrid, normalSize),
+          documentGrid: gridWithPitch(owner?.documentGrid, normalSize),
         },
         list,
       );

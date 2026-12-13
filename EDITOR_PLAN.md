@@ -147,12 +147,12 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 ### M · Images
 
 - [ ] M1 Insert from file, paste, and drop, with a visible drop position
-- [ ] M2 Resize from corners with proportions kept, live preview, size label
-- [ ] M3 Alignment and wrap: inline, left, right, centred, behind text, in front of text
+- [x] M2 Resize from corners with proportions kept, live preview, size label
+- [x] M3 Alignment and wrap: inline, left, right, centred, behind text, in front of text
 - [ ] M4 Move by drag, inline and floating
 - [ ] M5 Exact size, replace image, alt text, reset size, delete, rotate
-- [ ] M6 Undo and redo restore the image itself
-- [ ] M7 Large photos are scaled down to fit the text area
+- [x] M6 Undo and redo restore the image itself
+- [x] M7 Large photos are scaled down to fit the text area
 - [ ] M8 Image placeholder (logo, photo, signature) with a fixed frame that fills on generation
 
 ### G · Pages, sections, paper
@@ -340,7 +340,14 @@ page count) and on the saved `.docx`.
 2. Move `docier-web` in HR Portal to that version and push to `main`.
 3. Remove the goal worktrees.
 
+Asked on 2026-12-13, in this order once everything above is done: publish docier to npm, then move the
+HR Portal editor to that version and deploy dev. The working copies of the HR Portal `Jenkinsfile`s hold an
+uncommitted change that builds only from git tags, so check which trigger dev uses before pushing.
+
 ## 7. Log
 
 - 2026-12-13 Audit done in the browser and in the source. Plan written.
 - 2026-12-13 Every existing dialog opened and judged; section W added.
+- 2026-12-13 — Pictures rewritten (`edit/picture/*`, `edit/areas/picture.ts`). Driven in Chromium: paste, live
+  resize with a size label, five wrap modes, free drag with snap guides, align, replace, undo and redo, delete,
+  a logo in the header. Left: M1 file drop, M4 inline drag, M5 rotate button and exact-size panel, M8.

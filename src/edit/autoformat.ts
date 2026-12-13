@@ -18,7 +18,7 @@ export type AutoformatMatch =
       readonly styleId: string;
     };
 
-const LIST_TRIGGERS: Readonly<Record<string, readonly [ListKind, string]>> = {
+const LIST_TRIGGERS: ReadonlyMap<string, readonly [ListKind, string]> = new Map(Object.entries({
   '-': ['bullet', 'disc'],
   '*': ['bullet', 'disc'],
   '•': ['bullet', 'disc'],
@@ -33,7 +33,7 @@ const LIST_TRIGGERS: Readonly<Record<string, readonly [ListKind, string]>> = {
   'i.': ['number', 'lowerRoman'],
   'I.': ['number', 'upperRoman'],
   '1.1.': ['multilevel', 'legal'],
-};
+} satisfies Record<string, readonly [ListKind, string]>));
 
 const HEADING = /^#{1,6}$/;
 const LONGEST = 6;
@@ -50,7 +50,7 @@ export const autoformatAt = (session: EditSession, caret: DocPos): AutoformatMat
   if (HEADING.test(trigger)) {
     return { kind: 'style', slot, length, styleId: `Heading${String(trigger.length)}` };
   }
-  const list = LIST_TRIGGERS[trigger];
+  const list = LIST_TRIGGERS.get(trigger);
   if (list === undefined || listKindAt(session.model, slot.element) !== undefined) return undefined;
   return { kind: 'list', slot, length, list: list[0], preset: list[1] };
 };

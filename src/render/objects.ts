@@ -211,7 +211,6 @@ export const paintFloats = (
   behind: boolean,
 ): number => {
   const page = input.page;
-  const origin = pageOriginOf(page);
   const floats = floatsInPage(page)
     .filter((entry) => (entry.atom.object?.anchor?.behind ?? false) === behind)
     .sort(floatsByStacking);
@@ -227,7 +226,7 @@ export const paintFloats = (
     applyStyle(
       container,
       positionStyle(
-        geometryAt(objectBoxOf(entry.line, entry.run, entry.atom, origin), input.frame, input.scale),
+        geometryAt(objectBoxOf(entry.line, entry.run, entry.atom, pageOriginOf(page, entry.block)), input.frame, input.scale),
         { ...rotationStyle(object.rotationMilliDegrees) },
       ),
     );

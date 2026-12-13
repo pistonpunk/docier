@@ -1,4 +1,5 @@
 import type { DocumentModel } from '../model/document.js';
+import { readScopedId } from '../layout/objects.js';
 import { RELATIONSHIP_TYPE_IMAGE } from '../ooxml/namespaces.js';
 import type { RenderImageProvider, RenderImageSource } from '../render/images.js';
 
@@ -43,14 +44,16 @@ export const createPackageImageProvider = (
 
   const relationshipFor = (
     model: DocumentModel,
-    id: string,
+    value: string,
   ): { readonly target: string } | undefined => {
     const pkg = model.package;
-    // Relationship ids are only unique within their source part, so an id has to be matched
-    // against that part's image relationships rather than against every relationship in the package.
-    for (const sourcePartName of pkg.relationships.sourceParts()) {
-      const images = pkg.relationships.getRelationships(sourcePartName, RELATIONSHIP_TYPE_IMAGE);
-      const found = images.find((candidate) => candidate.id === id);
+    const { scope, id } = readScopedId(value);
+    const main = scope ?? pkg.mainDocumentPartName;
+    const sources = scope === undefined ? [main, ...pkg.relationships.sourceParts()] : [main];
+    for (const source of sources) {
+      const found = pkg.relationships
+        .getRelationships(source, RELATIONSHIP_TYPE_IMAGE)
+        .find((candidate) => candidate.id === id);
       if (found !== undefined) return { target: found.resolvedTarget };
     }
     return undefined;
@@ -92,8 +95,6 @@ export const createPackageImageProvider = (
     const cache = cacheFor(model);
     const part = model.package.getPart(relationship.target);
     if (part === undefined) return undefined;
-    // a part the editing layer has written is re-read rather than served from the
-    // cache, which is what makes replacing a picture show the new bytes
     let bytes = part.isDirty ? undefined : cache.get(relationship.target);
     if (bytes === undefined) {
       try {
@@ -107,4 +108,16 @@ export const createPackageImageProvider = (
     if (bytes.byteLength === 0) return undefined;
     return { id, bytes, mimeType: mimeOf(relationship.target) };
   };
+};
+
+export const packageImageProvider = async (
+  model: DocumentModel,
+): Promise<(id: string) => RenderImageSource | undefined> => {
+  const pkg = model.package;
+  for (const source of pkg.relationships.sourceParts()) {
+    for (const entry of pkg.relationships.getRelationships(source, RELATIONSHIP_TYPE_IMAGE)) {
+      await pkg.getPart(entry.resolvedTarget)?.bytes().catch(() => undefined);
+    }
+  }
+  return createPackageImageProvider({ current: () => model });
 };

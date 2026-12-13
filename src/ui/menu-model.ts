@@ -339,44 +339,33 @@ export const PAGE_COLOUR_MENU: UiNode = menu('ui.menu.pageColour', [
   }),
 ]);
 
-export const IMAGE_ALIGN_MENU: UiNode = menu('ui.menu.alignObjects', [
-  ...(
+export const IMAGE_ALIGN_MENU: UiNode = menu(
+  'ui.menu.align',
+  (
     [
       ['left', 'ui.align.left'],
       ['center', 'ui.align.center'],
       ['right', 'ui.align.right'],
-      ['top', 'ui.align.top'],
-      ['middle', 'ui.align.middle'],
-      ['bottom', 'ui.align.bottom'],
     ] as const
-  ).map(([edge, labelKey]) =>
-    button({
-      labelKey,
-      id: `align:${edge}`,
-      command: command('object.align'),
-      args: { edge },
-    }),
+  ).map(([align, labelKey]) =>
+    button({ labelKey, id: `align:${align}`, command: command('object.align'), args: { align } }),
   ),
-]);
+);
 
-export const IMAGE_WRAP_MENU: UiNode = menu('ui.menu.wrapText', [
-  ...(
+export const IMAGE_WRAP_MENU: UiNode = menu(
+  'ui.menu.wrapText',
+  (
     [
+      ['inline', 'ui.wrap.inline'],
       ['square', 'ui.wrap.square'],
-      ['tight', 'ui.wrap.tight'],
-      ['through', 'ui.wrap.through'],
       ['topAndBottom', 'ui.wrap.topAndBottom'],
-      ['none', 'ui.wrap.none'],
+      ['behind', 'ui.wrap.behind'],
+      ['front', 'ui.wrap.front'],
     ] as const
   ).map(([wrap, labelKey]) =>
-    button({
-      labelKey,
-      id: `wrap:${wrap}`,
-      command: command('object.setWrap'),
-      args: { wrap },
-    }),
+    button({ labelKey, id: `wrap:${wrap}`, command: command('object.setWrap'), args: { wrap } }),
   ),
-]);
+);
 
 const FONT_FAMILIES: readonly ControlOption[] = FONT_FAMILY_NAMES.map((family) => ({
   value: family,
@@ -718,7 +707,6 @@ export const RIBBON_TABS: readonly UiTab[] = [
         large: true,
         nodes: [
           picturePicker('ui.control.insertImage', 'P'),
-          pending('object.insertShape', 'ui.control.insertShape', 'SH'),
         ],
       },
       {
@@ -884,11 +872,7 @@ export const RIBBON_TABS: readonly UiTab[] = [
         labelKey: 'ui.group.arrange',
         large: true,
         nodes: [
-          pending('object.bringForward', 'ui.control.arrangeBringForward', 'BF'),
-          pending('object.sendBackward', 'ui.control.arrangeSendBackward', 'SBK'),
-          pending('object.align', 'ui.control.alignObjects', 'AO'),
-          pending('object.group', 'ui.control.groupObjects', 'GO'),
-          pending('object.ungroup', 'ui.control.ungroupObjects', 'UO'),
+          IMAGE_ALIGN_MENU,
         ],
       },
     ],
@@ -1016,20 +1000,12 @@ export const PICTURE_TAB: UiTab = {
         IMAGE_ALIGN_MENU,
         IMAGE_WRAP_MENU,
         pending('object.changeImage', 'ui.menu.changePicture', 'CP'),
-        button({
-          labelKey: 'ui.menu.compressPictures',
-          command: command('object.compress'),
-          keytip: 'CM',
-          action: 'compressPicture',
-        }),
       ],
     },
     {
       id: 'pictureArrange',
       labelKey: 'ui.group.arrange',
       nodes: [
-        pending('object.bringForward', 'ui.control.arrangeBringForward', 'BF'),
-        pending('object.sendBackward', 'ui.control.arrangeSendBackward', 'BK'),
         pending('object.setSize', 'ui.menu.sizePosition', 'SZ'),
         pending('object.delete', 'ui.menu.delete', 'DL'),
       ],
@@ -1155,15 +1131,8 @@ export const CONTEXT_MENUS: Readonly<Record<ContextSurface, readonly UiNode[]>> 
     IMAGE_WRAP_MENU,
     separator('ctx:image:sep1'),
     pending('object.changeImage', 'ui.menu.changePicture', 'CP'),
-    button({
-      labelKey: 'ui.menu.compressPictures',
-      command: command('object.compress'),
-      action: 'compressPicture',
-    }),
     separator('ctx:image:sep2'),
     pending('object.setSize', 'ui.menu.sizePosition', 'SZ'),
-    pending('object.bringForward', 'ui.control.arrangeBringForward', 'BF'),
-    pending('object.sendBackward', 'ui.control.arrangeSendBackward', 'BK'),
     separator('ctx:image:sep3'),
     menu('ui.menu.insert', [picturePicker('ui.control.insertImage', 'P')]),
     pending('object.delete', 'ui.menu.delete', 'DL'),

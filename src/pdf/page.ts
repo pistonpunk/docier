@@ -427,9 +427,8 @@ const paintFloats = (
     .filter((entry) => (entry.atom.object?.anchor?.behind ?? false) === behind)
     .sort(floatsByStacking);
   if (floats.length === 0) return;
-  const origin = pageOriginOf(page);
   const frame = pdfFrame(page);
-  for (const entry of floats) paintFloat(entry, frame, origin, context);
+  for (const entry of floats) paintFloat(entry, frame, pageOriginOf(page, entry.block), context);
 };
 
 const PAGE_RULE_RGB = { r: 0.4, g: 0.4, b: 0.4 } as const;

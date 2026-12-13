@@ -216,13 +216,49 @@ const anchorOf = (anchor: XmlElement): ObjectAnchor => {
       attributeValue(anchor, 'behindDoc') === '1' ||
       attributeValue(anchor, 'behindDoc') === 'true',
     wrap: wrapOf(anchor),
+    gap: emuToMp(
+      emu(Math.max(integerAttribute(anchor, 'distL') ?? 0, integerAttribute(anchor, 'distR') ?? 0)),
+    ),
     relativeHeight: integerAttribute(anchor, 'relativeHeight') ?? 0,
   };
+};
+
+export const scopedId = (scope: string | undefined, id: string): string =>
+  scope === undefined || id === '' ? id : `${scope}#${id}`;
+
+export interface ScopedId {
+  readonly scope: string | undefined;
+  readonly id: string;
+}
+
+export const readScopedId = (value: string): ScopedId => {
+  const at = value.lastIndexOf('#');
+  return at <= 0 ? { scope: undefined, id: value } : { scope: value.slice(0, at), id: value.slice(at + 1) };
 };
 
 export const objectPlacementOf = (
   element: XmlElement,
   fallbackId?: string | number,
+  scope?: string | undefined,
+): ObjectPlacement | undefined => {
+  const placement = placementOf(element, fallbackId);
+  if (placement === undefined || scope === undefined) return placement;
+  const scoped = (id: string | undefined): string | undefined =>
+    id === undefined ? undefined : scopedId(scope, id);
+  return {
+    ...placement,
+    objectId: scopedId(scope, placement.objectId),
+    relationshipId: scoped(placement.relationshipId),
+    children: placement.children.map((child) => ({
+      ...child,
+      relationshipId: scoped(child.relationshipId),
+    })),
+  };
+};
+
+const placementOf = (
+  element: XmlElement,
+  fallbackId: string | number | undefined,
 ): ObjectPlacement | undefined => {
   const inline = childrenOf(element).find(
     (child) => isWp(child) && (child.localName === 'inline' || child.localName === 'anchor'),

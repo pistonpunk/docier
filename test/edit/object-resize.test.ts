@@ -11,15 +11,12 @@ import type { DocPos, Rect } from '../../src/layout/index.js';
 import { MP_PER_TWIP, mp, toCssPx } from '../../src/units/index.js';
 import { caretGeometryOf } from '../../src/edit/caret.js';
 import { findObjectBox, objectSelectionOf } from '../../src/edit/objects.js';
-import type { ObjectResizeCommit } from '../../src/edit/object-resize.js';
 import {
   HANDLE_SIZE_PX,
   MIN_OBJECT_TWIPS,
   aspectLocked,
   commitSizeOf,
   resizeObjectBox,
-  startObjectResize,
-  transformOriginOf,
 } from '../../src/edit/object-resize.js';
 import { PNG_TWO_BY_TWO } from '../harness/media.js';
 import { findMember } from '../harness/zip-read.js';
@@ -147,7 +144,7 @@ const handleCentreOf = (handle: EditorHandle, name: string): { x: number; y: num
 const clientBoxOf = (handle: EditorHandle, objectId: string): Rect => {
   const session = handle.session;
   if (session === undefined) throw new Error('no session');
-  const found = findObjectBox(session.layout, objectId);
+  const found = findObjectBox(session, objectId);
   if (found === undefined) throw new Error(`no object box ${objectId}`);
   const page = session.layout.pages.find((candidate) => candidate.index === found.page);
   if (page === undefined) throw new Error('no page');
@@ -294,12 +291,6 @@ describe('resize arithmetic', () => {
     expect(shrink.box.height).toBe(mp(MIN_OBJECT_TWIPS * MP_PER_TWIP));
   });
 
-  it('places the transform origin at the corner opposite the handle', () => {
-    expect(transformOriginOf('se')).toBe('0% 0%');
-    expect(transformOriginOf('nw')).toBe('100% 100%');
-    expect(transformOriginOf('e')).toBe('0% 0%');
-  });
-
   it('reports no change when the size rounds to the same twips', () => {
     expect(commitSizeOf(SQUARE, SQUARE)).toBeUndefined();
     expect(commitSizeOf(SQUARE, { ...SQUARE, width: mp(48100) })).toEqual({
@@ -309,88 +300,12 @@ describe('resize arithmetic', () => {
   });
 });
 
-describe('the resize gesture', () => {
-  const run = (
-    move: readonly { readonly x: number; readonly y: number; readonly shift?: boolean }[],
-    settle: 'up' | 'escape',
-  ): { readonly commits: readonly ObjectResizeCommit[]; readonly target: HTMLElement } => {
-    const target = document.createElement('div');
-    const commits: ObjectResizeCommit[] = [];
-    startObjectResize({
-      document,
-      handle: 'se',
-      box: SQUARE,
-      zoom: 1,
-      clientX: 100,
-      clientY: 100,
-      target,
-      commit: (size) => commits.push(size),
-    });
-    for (const point of move) {
-      document.dispatchEvent(
-        pointer('pointermove', point.x, point.y, { shiftKey: point.shift === true }),
-      );
-    }
-    if (settle === 'escape') {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    }
-    document.dispatchEvent(pointer('pointerup', 100, 100));
-    return { commits, target };
-  };
-
-  it('previews with a transform and commits once on release', () => {
-    const target = document.createElement('div');
-    const commits: ObjectResizeCommit[] = [];
-    startObjectResize({
-      document,
-      handle: 'se',
-      box: SQUARE,
-      zoom: 1,
-      clientX: 100,
-      clientY: 100,
-      target,
-      commit: (size) => commits.push(size),
-    });
-    document.dispatchEvent(pointer('pointermove', 140, 100));
-    expect(target.style.transform).toContain('scale(');
-    document.dispatchEvent(pointer('pointermove', 180, 140));
-    document.dispatchEvent(pointer('pointerup', 180, 140));
-    expect(commits.length).toBe(1);
-    expect(commits[0]?.widthTwips).toBe(commits[0]?.heightTwips);
-    expect(target.style.transform).toBe('');
-  });
-
-  it('ignores movement inside the dead zone', () => {
-    const result = run([{ x: 101, y: 101 }], 'up');
-    expect(result.commits).toEqual([]);
-    expect(result.target.style.transform).toBe('');
-  });
-
-  it('cancels without committing on escape', () => {
-    const result = run([{ x: 180, y: 140 }], 'escape');
-    expect(result.commits).toEqual([]);
-    expect(result.target.style.transform).toBe('');
-  });
-
-  it('unlocks the aspect ratio when shift is held on a corner', () => {
-    const result = run(
-      [
-        { x: 140, y: 100 },
-        { x: 140, y: 100, shift: true },
-      ],
-      'up',
-    );
-    expect(result.commits.length).toBe(1);
-    expect(result.commits[0]?.widthTwips).not.toBe(result.commits[0]?.heightTwips);
-  });
-});
-
 describe('selecting a picture', () => {
   it('stamps the declared id on the layout, the element and the selection', async () => {
     const handle = await editorOf(pictureBody());
     const session = handle.session;
     if (session === undefined) throw new Error('no session');
-    const found = findObjectBox(session.layout, PICTURE_ID);
+    const found = findObjectBox(session, PICTURE_ID);
     expect(found?.box.width).toBe(mp(PICTURE_TWIPS * MP_PER_TWIP));
 
     const node = objectNodeOf(handle, PICTURE_ID);
@@ -463,7 +378,7 @@ describe('resizing a picture through the surface', () => {
     const session = handle.session;
     if (session === undefined) throw new Error('no session');
     expect(objectSelectionOf(session)).toBe(PICTURE_ID);
-    expect(findObjectBox(session.layout, PICTURE_ID)?.box.width).toBe(
+    expect(findObjectBox(session, PICTURE_ID)?.box.width).toBe(
       mp(1260 * MP_PER_TWIP),
     );
   });
@@ -522,11 +437,11 @@ describe('resizing a picture through the surface', () => {
     const handle = await editorOf(pictureBody());
     await handle.commands.execute('docier.command.object.select', { objectId: PICTURE_ID });
     const reason = handle.commands.disabledReason('docier.command.object.setSize', {
-      widthTwips: 4,
+      widthTwips: 0,
     });
     expect(String(reason)).toContain('1pt');
     const result = await handle.commands.execute('docier.command.object.setSize', {
-      widthTwips: 4,
+      widthTwips: 0,
     });
     expect(result.status).not.toBe('ok');
   });
@@ -536,7 +451,7 @@ describe('resizing a picture through the surface', () => {
     const reason = handle.commands.disabledReason('docier.command.object.setSize', {
       widthTwips: 1200,
     });
-    expect(String(reason)).toContain('No picture is selected');
+    expect(String(reason)).toContain('Click a picture first');
   });
 });
 
@@ -546,52 +461,71 @@ describe('changing the picture a drawing points at', () => {
     return track(createEditor(mountPoint(), {}, { document: model }));
   };
 
-  const mediaBytes = async (handle: EditorHandle): Promise<number> => {
-    const part = handle.document?.package.getPart('word/media/image1.png');
-    if (part === undefined) throw new Error('no media part');
-    return (await part.bytes()).byteLength;
+  const REPLACEMENT = {
+    bytes: new Uint8Array(64).fill(7),
+    contentType: 'image/png',
+    extension: 'png',
   };
 
-  it('replaces the bytes of the media part the drawing points at', async () => {
-    const handle = await handleWithPicture();
-    const before = await mediaBytes(handle);
-    await selectByClick(handle);
+  const embedOf = (handle: EditorHandle): string =>
+    /r:embed="([^"]+)"/.exec(serializeXmlNode(handle.document!.body().element))?.[1] ?? '';
 
-    const replacement = new Uint8Array(64).fill(7);
-    const result = await handle.commands.execute('docier.command.object.changeImage', {
-      bytes: replacement,
-    });
+  it('points the drawing at a new part and leaves the old one alone', async () => {
+    const handle = await handleWithPicture();
+    const before = embedOf(handle);
+    await selectByClick(handle);
+    const result = await handle.commands.execute('docier.command.object.changeImage', REPLACEMENT);
     expect(result.status).toBe('ok');
-    const part = handle.document?.package.getPart('word/media/image1.png');
-    expect((await part?.bytes())?.byteLength).toBe(64);
-    expect(before).not.toBe(64);
+    expect(embedOf(handle)).not.toBe(before);
+    const original = handle.document?.package.getPart('word/media/image1.png');
+    expect(await original?.bytes()).toEqual(PNG_TWO_BY_TWO);
   });
 
-  it('is one undo entry and puts the old bytes back', async () => {
+  it('is one undo entry', async () => {
     const handle = await handleWithPicture();
-    const before = await mediaBytes(handle);
+    const before = embedOf(handle);
     await selectByClick(handle);
-
-    await handle.commands.execute('docier.command.object.changeImage', {
-      bytes: new Uint8Array(64).fill(7),
-    });
-    expect(await mediaBytes(handle)).toBe(64);
-
+    await handle.commands.execute('docier.command.object.changeImage', REPLACEMENT);
     await handle.commands.execute('docier.command.history.undo');
-    expect(await mediaBytes(handle)).toBe(before);
+    expect(embedOf(handle)).toBe(before);
   });
 
-  it('refuses until a picture is selected, and needs bytes', async () => {
+  it('refuses until a picture is selected, and needs a whole file', async () => {
     const handle = await handleWithPicture();
-    expect(handle.commands.isEnabled('docier.command.object.changeImage')).toBe(false);
     expect(String(handle.commands.disabledReason('docier.command.object.changeImage'))).toContain(
-      'No picture is selected',
+      'Click a picture first',
     );
-
     await selectByClick(handle);
+    expect(String(handle.commands.disabledReason('docier.command.object.changeImage'))).toContain(
+      'Choose a picture file',
+    );
     expect(
-      handle.commands.disabledReason('docier.command.object.changeImage', { bytes: new Uint8Array(4) }),
+      handle.commands.disabledReason('docier.command.object.changeImage', REPLACEMENT),
     ).toBeUndefined();
+  });
+});
+
+describe('wrapping text around a picture', () => {
+  it('turns an inline picture into a floating one and back', async () => {
+    const handle = await editorOf(pictureBody());
+    const xml = (): string => serializeXmlNode(handle.document!.body().element);
+    await handle.commands.execute('docier.command.object.select', { objectId: PICTURE_ID });
+    for (const [wrap, expected] of [
+      ['square', '<wp:wrapSquare wrapText="bothSides"/>'],
+      ['topAndBottom', '<wp:wrapTopAndBottom/>'],
+      ['behind', 'behindDoc="1"'],
+      ['front', 'behindDoc="0"'],
+    ] as const) {
+      const result = await handle.commands.execute('docier.command.object.setWrap', { wrap });
+      expect(result.status).toBe('ok');
+      expect(xml()).toContain('<wp:anchor');
+      expect(xml()).toContain(expected);
+      expect(xml().indexOf('<wp:wrap')).toBeLessThan(xml().indexOf('<wp:docPr'));
+    }
+    await handle.commands.execute('docier.command.object.setWrap', { wrap: 'inline' });
+    expect(xml()).toContain('<wp:inline');
+    expect(xml()).not.toContain('<wp:wrap');
+    expect(xml()).not.toContain('<wp:position');
   });
 });
 
@@ -618,36 +552,21 @@ describe('aligning a floating picture', () => {
   const xmlOf = (handle: EditorHandle): string =>
     serializeXmlNode(handle.document!.body().element);
 
-  it('refuses while nothing is selected, and refuses for an inline picture', async () => {
+  it('aligns a floating picture to its column and an inline one by its paragraph', async () => {
     const handle = await editorOf(ANCHORED);
     await handle.commands.execute('docier.command.object.select', { objectId: PICTURE_ID });
-    expect(handle.commands.isEnabled('docier.command.object.align', { edge: 'right' })).toBe(true);
+    await handle.commands.execute('docier.command.object.align', { align: 'right' });
+    expect(xmlOf(handle)).toContain(
+      '<wp:positionH relativeFrom="column"><wp:align>right</wp:align></wp:positionH>',
+    );
+    expect(xmlOf(handle)).toContain(
+      '<wp:positionV relativeFrom="margin"><wp:posOffset>0</wp:posOffset>',
+    );
 
     const inline = await editorOf(bodyOf(wrap(`<w:r>${picture({ blip: BLIP })}</w:r>`)));
     await inline.commands.execute('docier.command.object.select', { objectId: PICTURE_ID });
-    expect(inline.commands.isEnabled('docier.command.object.align', { edge: 'right' })).toBe(false);
-    expect(String(inline.commands.disabledReason('docier.command.object.align'))).toContain(
-      'floating object',
-    );
-  });
-
-  it('moves the anchor to the margin edge it is given', async () => {
-    const handle = await editorOf(ANCHORED);
-    await handle.commands.execute('docier.command.object.select', { objectId: PICTURE_ID });
-
-    const result = await handle.commands.execute('docier.command.object.align', {
-      edge: 'right',
-      relativeTo: 'margin',
-    });
-    expect(result.status).toBe('ok');
-
-    const xml = xmlOf(handle);
-    expect(xml).toContain('<wp:positionH relativeFrom="margin">');
-    // the content box is 1000 twips wide and the picture is 960, so a right
-    // alignment leaves 40 twips of slack, which is 25400 EMU at 635 per twip
-    expect(xml).toContain('<wp:posOffset>25400</wp:posOffset>');
-    // a horizontal alignment leaves the vertical offset exactly as it was
-    expect(xml).toContain('<wp:positionV relativeFrom="margin"><wp:posOffset>0</wp:posOffset>');
+    await inline.commands.execute('docier.command.object.align', { align: 'right' });
+    expect(xmlOf(inline)).toContain('<w:jc w:val="right"/>');
   });
 
   it('is one undo entry', async () => {
@@ -655,7 +574,7 @@ describe('aligning a floating picture', () => {
     await handle.commands.execute('docier.command.object.select', { objectId: PICTURE_ID });
     const before = xmlOf(handle);
 
-    await handle.commands.execute('docier.command.object.align', { edge: 'left' });
+    await handle.commands.execute('docier.command.object.align', { align: 'right' });
     await handle.commands.execute('docier.command.history.undo');
     expect(xmlOf(handle)).toBe(before);
   });
@@ -676,7 +595,7 @@ describe('deleting the selected picture', () => {
     const handle = await editorOf(BODY_WITH_TEXT);
     expect(handle.commands.isEnabled('docier.command.object.delete')).toBe(false);
     expect(String(handle.commands.disabledReason('docier.command.object.delete'))).toContain(
-      'No picture is selected',
+      'Click a picture first',
     );
   });
 

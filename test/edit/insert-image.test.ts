@@ -19,8 +19,8 @@ const insertArgs = (bytes: Uint8Array = PNG) => ({
   bytes,
   contentType: 'image/png',
   extension: 'png',
-  widthTwips: 1440,
-  heightTwips: 1440,
+  widthTwips: 600,
+  heightTwips: 600,
   name: 'dot.png',
 });
 
@@ -48,11 +48,11 @@ describe('inserting a picture', () => {
     const text = await documentText(handle);
     expect(text).toContain('<w:drawing ');
     expect(text).toContain('<wp:inline');
-    expect(text).toContain('<wp:extent cx="914400" cy="914400"');
+    expect(text).toContain('<wp:extent cx="381000" cy="381000"');
     expect(text).toContain('r:embed="rId');
   });
 
-  it('scales the picture to the size it was asked for', async () => {
+  it('scales a picture down to the room it has', async () => {
     const handle = await editorOf(bodyOf('<w:p><w:r><w:t>ab</w:t></w:r></w:p>'));
     await handle.commands.execute('docier.command.selection.setCaret', { pos: 1 });
     await handle.commands.execute('docier.command.object.insertImage', {
@@ -61,8 +61,8 @@ describe('inserting a picture', () => {
       heightTwips: 720,
     });
     const text = await documentText(handle);
-    expect(text).toContain('<wp:extent cx="1828800" cy="457200"');
-    expect(text).toContain('<a:ext cx="1828800" cy="457200"');
+    expect(text).toContain('<wp:extent cx="635000" cy="158750"');
+    expect(text).toContain('<a:ext cx="635000" cy="158750"');
   });
 
   it('reuses the part when the same bytes are inserted twice', async () => {
@@ -130,7 +130,7 @@ describe('refusing a picture it cannot insert', () => {
     await handle.commands.execute('docier.command.selection.setCaret', { pos: 1 });
     expect(
       String(handle.commands.disabledReason('docier.command.object.insertImage', {})),
-    ).toContain('needs the bytes');
+    ).toContain('Choose a picture file');
     expect(mediaNames(handle)).toEqual([]);
   });
 
@@ -140,7 +140,7 @@ describe('refusing a picture it cannot insert', () => {
     const reason = handle.commands.disabledReason('docier.command.object.insertImage', {
       bytes: PNG,
     });
-    expect(String(reason)).toContain('content type');
+    expect(String(reason)).toContain('Choose a picture file');
   });
 
   it('refuses an empty picture rather than writing a part with no bytes', async () => {

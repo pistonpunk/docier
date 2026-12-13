@@ -167,42 +167,6 @@ export const originOfFragment = (fragment: BlockFragment): FragmentOrigin | unde
 
 const LINE_KEYS: ReadonlySet<string> = new Set(['lines']);
 
-const topAndBottomAnchors = new WeakMap<readonly LaidLine[], boolean>();
-
-const hasTopAndBottom = (lines: readonly LaidLine[]): boolean => {
-  const known = topAndBottomAnchors.get(lines);
-  if (known !== undefined) return known;
-  const found = lines.some((line) =>
-    line.placed.some((item) => {
-      const anchor = item.measured.atom.object?.anchor;
-      return anchor !== undefined && anchor.wrap === 'topAndBottom' && anchor.vertical === 'paragraph';
-    }),
-  );
-  topAndBottomAnchors.set(lines, found);
-  return found;
-};
-
-const bandsOf = (request: BlockFragmentRequest): readonly Rect[] => {
-  const lines = request.block.lines;
-  if (!hasTopAndBottom(lines)) return [];
-  const bands: Rect[] = [];
-  for (const line of lines) {
-    for (const item of line.placed) {
-      const object = item.measured.atom.object;
-      const anchor = object?.anchor;
-      if (object === undefined || anchor === undefined || anchor.wrap !== 'topAndBottom') continue;
-      if (anchor.vertical !== 'paragraph') continue;
-      bands.push({
-        x: request.x,
-        y: mp(request.boxTop + anchor.y),
-        width: request.width,
-        height: object.height,
-      });
-    }
-  }
-  return bands;
-};
-
 const mirroredPlacement = (line: LaidLine): readonly PlacedAtom[] => {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -267,7 +231,6 @@ interface LineTops {
 }
 
 const lineTopsOf = (request: BlockFragmentRequest): LineTops => {
-  const bands = bandsOf(request);
   const tops: Mp[] = [];
   let y = request.boxTop;
   let count = 0;
@@ -278,16 +241,6 @@ const lineTopsOf = (request: BlockFragmentRequest): LineTops => {
       continue;
     }
     count += 1;
-    if (bands.length > 0) {
-      const lineBottom = mp(y + geometry.height);
-      let pushed = y;
-      for (const band of bands) {
-        const bottom = mp(band.y + band.height);
-        if (bottom <= pushed || band.y >= lineBottom || band.width < geometry.width) continue;
-        pushed = bottom;
-      }
-      y = pushed;
-    }
     tops.push(y);
     y = mp(y + geometry.height);
   }
@@ -343,11 +296,16 @@ const buildLines = (request: BlockFragmentRequest, tops: readonly Mp[]): BuiltLi
     const runs = [...runsOfPlaced(line.prefix, base), ...runsOfPlaced(placed, base)].map(shifted);
     lines.push({
       id: lineId,
-      box: { x: request.x, y, width: geometry.width, height: geometry.height },
+      box: {
+        x: request.x,
+        y: mp(y + line.lead),
+        width: geometry.width,
+        height: mp(geometry.height - line.lead - line.trail),
+      },
       baselineY,
-      ascent: geometry.aboveBaseline,
-      descent: geometry.belowBaseline,
-      lineHeight: geometry.height,
+      ascent: mp(geometry.aboveBaseline - line.lead),
+      descent: mp(geometry.belowBaseline - line.trail),
+      lineHeight: mp(geometry.height - line.lead - line.trail),
       atoms: atomsOf(placed, shift, base),
       runs,
       caretStops: stops,

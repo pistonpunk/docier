@@ -279,6 +279,7 @@ export const layoutRegion = (request: RegionRequest): RegionLayout => {
     theme: themeResolutionOf(request.model),
     hash: request.hash,
     cache: request.cache,
+    scope: request.story.partName,
   });
   for (const diagnostic of ingested.diagnostics) request.diagnostics.push(diagnostic);
 
