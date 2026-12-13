@@ -1,17 +1,26 @@
 import type { CommandDefinition, LocalizedString, PermissionKey } from '../../api/types.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import type { DocumentModel } from '../../model/index.js';
-import type { ListFormatRequest, ListKind, ListLevelRequest } from '../list.js';
+import type { ListFormatRequest, ListKind, ListLevelRequest, ListNeighbours } from '../list.js';
 import {
   applyList,
+  continueList,
   listKindAt,
+  listPreset,
+  previousList,
   removeList,
   restartList,
+  restyleList,
   setListFormat,
   setListLevel,
 } from '../list.js';
+import { docPos } from '../../layout/index.js';
+import { ParagraphProperties } from '../../model/index.js';
+import { autoformatAt } from '../autoformat.js';
+import { caretSelection } from '../selection.js';
+import { selectedSlots } from '../scope.js';
 import type { ParagraphSlot } from '../session.js';
-import { NEEDS_VALUE, areaCommand, rangeOfSelection } from './support.js';
+import { NEEDS_VALUE, areaCommand } from './support.js';
 import type { AreaHost, AreaSpec } from './support.js';
 
 export interface ListLevelArgs {
@@ -21,7 +30,6 @@ export interface ListLevelArgs {
 
 export interface RestartListArgs {
   readonly value?: number | undefined;
-  readonly level?: number | undefined;
 }
 
 export type NumberingFormatArgs = ListFormatRequest;
@@ -31,13 +39,12 @@ const NO_SELECTION: LocalizedString = 'Select the paragraphs to put in a list';
 const NOT_A_LIST: LocalizedString =
   'No paragraph in the selection is in a list, so it has no numbering to change';
 
+const isBlank = (slot: ParagraphSlot): boolean => slot.textEnd === slot.start;
+
 const slotsIn = (host: AreaHost): readonly ParagraphSlot[] => {
-  const range = rangeOfSelection(host.selection);
-  return host.session.slots().filter(
-    (slot) =>
-      (slot.end as number) > (range.start as number) &&
-      (slot.start as number) <= (range.end as number),
-  );
+  const slots = selectedSlots(host.session, host.selection);
+  const filled = slots.filter((slot) => !isBlank(slot));
+  return filled.length === 0 ? slots : filled;
 };
 
 const elementsIn = (host: AreaHost): readonly XmlElement[] =>
@@ -52,7 +59,30 @@ const allInListOf = (host: AreaHost, kind: ListKind): boolean => {
   return slots.length > 0 && slots.every((slot) => listKindAt(model, slot.element) === kind);
 };
 
-const mutateList = (
+const neighboursOf = (host: AreaHost): ListNeighbours => {
+  const chosen = slotsIn(host);
+  const first = chosen[0];
+  const last = chosen[chosen.length - 1];
+  if (first === undefined || last === undefined) return {};
+  const all = host.session.slots();
+  const before = all[all.indexOf(first) - 1];
+  const after = all[all.indexOf(last) + 1];
+  return {
+    before: before?.container === first.container ? before.element : undefined,
+    after: after?.container === last.container ? after.element : undefined,
+  };
+};
+
+const storyElements = (host: AreaHost, slot: ParagraphSlot): readonly XmlElement[] =>
+  host.session
+    .slots()
+    .filter((entry) => entry.story === slot.story)
+    .map((entry) => entry.element);
+
+const firstListed = (host: AreaHost): ParagraphSlot | undefined =>
+  slotsIn(host).find((slot) => listKindAt(host.session.model, slot.element) !== undefined);
+
+export const mutateList = (
   host: AreaHost,
   elements: readonly XmlElement[],
   write: (model: DocumentModel) => boolean,
@@ -69,24 +99,35 @@ const mutateList = (
   return bodyChanged || partChanged || regionsChanged;
 };
 
-const listSpec = (
-  id: string,
-  label: LocalizedString,
-  kind: ListKind,
-  toggle: boolean,
-): AreaSpec<Record<string, never>> => ({
+export interface ListArgs {
+  readonly preset?: string | undefined;
+}
+
+const listSpec = (id: string, label: LocalizedString, kind: ListKind): AreaSpec<ListArgs> => ({
   id,
   label,
   category: 'numbering',
   permissions: NUMBERING_PERMISSIONS,
-  enabledIn: (host) => slotsIn(host).length > 0,
+  enabledIn: (host, args) =>
+    slotsIn(host).length > 0 && (args?.preset === undefined || listPreset(args.preset) !== undefined),
   reason: () => NO_SELECTION,
   activeIn: (host) => allInListOf(host, kind),
-  run: (host) => {
+  run: (host, args) => {
     const elements = elementsIn(host);
-    const off = toggle && allInListOf(host, kind);
+    const wanted = args?.preset;
+    if (wanted !== undefined && elements.some((element) => listKindAt(host.session.model, element) !== undefined)) {
+      return mutateList(host, elements, (model) => {
+        const listed = elements.filter((element) => listKindAt(model, element) !== undefined);
+        const restyled = restyleList(model, listed, wanted);
+        const rest = elements.filter((element) => !listed.includes(element));
+        return applyList(model, rest, { kind, preset: wanted, before: listed[0] }) || restyled;
+      });
+    }
+    const off = wanted === undefined && allInListOf(host, kind);
     return mutateList(host, elements, (model) =>
-      off ? removeList(model, elements) : applyList(model, elements, kind),
+      off
+        ? removeList(model, elements, 'clear')
+        : applyList(model, elements, { kind, preset: wanted, ...neighboursOf(host) }),
     );
   },
 });
@@ -153,31 +194,79 @@ const restartSpec: AreaSpec<RestartListArgs> = {
   label: 'Restart numbering',
   category: 'numbering',
   permissions: NUMBERING_PERMISSIONS,
-  enabledIn: (host, args) => anyInList(host) && typeof args?.value === 'number',
-  reason: (host, args) =>
-    anyInList(host) && typeof args?.value !== 'number' ? NEEDS_VALUE : NOT_A_LIST,
+  enabledIn: (host) => anyInList(host),
+  reason: () => NOT_A_LIST,
   run: (host, args) => {
-    const value = args?.value;
-    if (value === undefined) return false;
-    const elements = elementsIn(host);
-    return mutateList(host, elements, (model) =>
-      restartList(model, elements, value, args?.level),
+    const first = firstListed(host);
+    if (first === undefined) return false;
+    const scope = storyElements(host, first);
+    return mutateList(host, [first.element], (model) =>
+      restartList(model, scope, first.element, args?.value ?? 1),
     );
   },
 };
 
+const continueSpec: AreaSpec<Record<string, never>> = {
+  id: 'docier.command.numbering.continue',
+  label: 'Continue previous numbering',
+  category: 'numbering',
+  permissions: NUMBERING_PERMISSIONS,
+  enabledIn: (host) => {
+    const first = firstListed(host);
+    return (
+      first !== undefined &&
+      previousList(host.session.model, storyElements(host, first), first.element) !== undefined
+    );
+  },
+  reason: () => 'There is no earlier list to continue',
+  run: (host) => {
+    const first = firstListed(host);
+    if (first === undefined) return false;
+    const scope = storyElements(host, first);
+    return mutateList(host, [first.element], (model) => continueList(model, scope, first.element));
+  },
+};
+
+const autoformatSpec: AreaSpec<Record<string, never>> = {
+  id: 'docier.command.edit.autoformat',
+  label: 'Format as typed',
+  category: 'edit',
+  permissions: ['edit'],
+  enabledIn: (host) => autoformatAt(host.session, host.selection.focus) !== undefined,
+  reason: () => 'There is nothing to format here',
+  run: (host) => {
+    const session = host.session;
+    const match = autoformatAt(session, host.selection.focus);
+    if (match === undefined) return false;
+    const { slot } = match;
+    const element = slot.element;
+    if (match.kind === 'style') {
+      const styles = session.model.styles;
+      if (styles === undefined) return false;
+      session.changeStyles(() => {
+        styles.ensure(match.styleId);
+      });
+    }
+    const near = neighboursOf(host);
+    session.deleteRange({ start: slot.start, end: docPos((slot.start as number) + match.length) });
+    const changed = mutateList(host, [element], (model) => {
+      if (match.kind === 'style') {
+        ParagraphProperties.inOwner(element).styleId = match.styleId;
+        return true;
+      }
+      return applyList(model, [element], { kind: match.list, preset: match.preset, ...near });
+    });
+    host.setSelection(caretSelection(slot.start, 'downstream'), 'input');
+    return changed;
+  },
+};
+
 export const numberingCommands = (host: AreaHost): readonly CommandDefinition<never, void>[] => [
-  areaCommand<Record<string, never>>(
+  areaCommand<ListArgs>(host, listSpec('docier.command.numbering.bullets', 'Bullets', 'bullet')),
+  areaCommand<ListArgs>(host, listSpec('docier.command.numbering.numbers', 'Numbering', 'number')),
+  areaCommand<ListArgs>(
     host,
-    listSpec('docier.command.numbering.bullets', 'Bullets', 'bullet', true),
-  ),
-  areaCommand<Record<string, never>>(
-    host,
-    listSpec('docier.command.numbering.numbers', 'Numbering', 'number', true),
-  ),
-  areaCommand<Record<string, never>>(
-    host,
-    listSpec('docier.command.numbering.multilevel', 'Multilevel list', 'multilevel', false),
+    listSpec('docier.command.numbering.multilevel', 'Multilevel list', 'multilevel'),
   ),
   areaCommand<Record<string, never>>(host, removeSpec),
   areaCommand<ListLevelArgs>(
@@ -198,5 +287,7 @@ export const numberingCommands = (host: AreaHost): readonly CommandDefinition<ne
     levelSpec('docier.command.numbering.demote', 'Demote', () => ({ delta: 1 }), () => true),
   ),
   areaCommand<RestartListArgs>(host, restartSpec),
+  areaCommand<Record<string, never>>(host, continueSpec),
   areaCommand<NumberingFormatArgs>(host, formatSpec),
+  areaCommand<Record<string, never>>(host, autoformatSpec),
 ];

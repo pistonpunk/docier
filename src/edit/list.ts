@@ -1,5 +1,5 @@
 import type { XmlElement } from '../ooxml/xml/index.js';
-import { cloneNode } from '../ooxml/xml/tree.js';
+import { cloneNode, removeChild } from '../ooxml/xml/tree.js';
 import type {
   AbstractNumbering,
   DocumentModel,
@@ -12,6 +12,7 @@ import {
   ParagraphProperties,
   createWElement,
   ensureOrderedChild,
+  findOrderedChild,
   insertOrdered,
   integerFrom,
   setWAttr,
@@ -27,40 +28,87 @@ export type ListLevelSuffix = 'tab' | 'space' | 'nothing';
 interface BuiltinLevel {
   readonly format: NumberFormat;
   readonly text: string;
-  readonly font: string | undefined;
+  readonly font?: string | undefined;
+  readonly legal?: boolean | undefined;
+}
+
+export interface ListPreset {
+  readonly id: string;
+  readonly kind: ListKind;
+  readonly sample: readonly string[];
+  readonly level: (level: number) => BuiltinLevel;
 }
 
 const SYMBOL = 'Symbol';
 const COURIER = 'Courier New';
 const WINGDINGS = 'Wingdings';
 
-const BULLET_PATTERN: readonly (readonly [string, string])[] = [
-  ['', SYMBOL],
-  ['o', COURIER],
-  ['', WINGDINGS],
-];
+const DISC: BuiltinLevel = { format: 'bullet', text: '\uf0b7', font: SYMBOL };
+const CIRCLE: BuiltinLevel = { format: 'bullet', text: 'o', font: COURIER };
+const SQUARE: BuiltinLevel = { format: 'bullet', text: '\uf0a7', font: WINGDINGS };
 
-const bulletLevel = (level: number): BuiltinLevel => {
-  const entry = BULLET_PATTERN[level % BULLET_PATTERN.length] ?? ['.', SYMBOL];
-  return { format: 'bullet', text: entry[0], font: entry[1] };
-};
+const glyph = (text: string): BuiltinLevel => ({ format: 'bullet', text });
 
-const multiLevelText = (level: number): string =>
-  `${Array.from({ length: level + 1 }, (_value, index) => `%${String(index + 1)}`).join('.')}.`;
+const cycling =
+  (entries: readonly BuiltinLevel[]) =>
+  (level: number): BuiltinLevel =>
+    entries[level % entries.length] ?? DISC;
 
-const decimalLevel = (level: number): BuiltinLevel => ({
+const numbered = (formats: readonly NumberFormat[], suffix: string) =>
+  (level: number): BuiltinLevel => ({
+    format: formats[level % formats.length] ?? 'decimal',
+    text: `%${String(level + 1)}${suffix}`,
+  });
+
+const legal = (level: number): BuiltinLevel => ({
   format: 'decimal',
-  text: multiLevelText(level),
-  font: undefined,
+  text: `${Array.from({ length: level + 1 }, (_value, at) => `%${String(at + 1)}`).join('.')}.`,
+  legal: true,
 });
 
-const BULLET_LEVELS: readonly BuiltinLevel[] = Array.from({ length: 9 }, (_value, index) =>
-  bulletLevel(index),
-);
+const preset = (
+  id: string,
+  kind: ListKind,
+  sample: readonly string[],
+  level: (level: number) => BuiltinLevel,
+): ListPreset => ({ id, kind, sample, level });
 
-const NUMBER_LEVELS: readonly BuiltinLevel[] = Array.from({ length: 9 }, (_value, index) =>
-  decimalLevel(index),
-);
+export const LIST_PRESETS: readonly ListPreset[] = [
+  preset('disc', 'bullet', ['●', '○', '■'], cycling([DISC, CIRCLE, SQUARE])),
+  preset('circle', 'bullet', ['○', '■', '●'], cycling([CIRCLE, SQUARE, DISC])),
+  preset('square', 'bullet', ['■', '●', '○'], cycling([SQUARE, DISC, CIRCLE])),
+  preset('dash', 'bullet', ['–', '–', '–'], cycling([glyph('–')])),
+  preset('arrow', 'bullet', ['→', '●', '○'], cycling([glyph('→'), DISC, CIRCLE])),
+  preset('check', 'bullet', ['✓', '●', '○'], cycling([glyph('✓'), DISC, CIRCLE])),
+  preset('box', 'bullet', ['☐', '☐', '☐'], cycling([glyph('☐')])),
+  preset('decimal', 'number', ['1.', 'a.', 'i.'], numbered(['decimal', 'lowerLetter', 'lowerRoman'], '.')),
+  preset('decimalParen', 'number', ['1)', 'a)', 'i)'], numbered(['decimal', 'lowerLetter', 'lowerRoman'], ')')),
+  preset('lowerLetter', 'number', ['a)', 'i)', '1)'], numbered(['lowerLetter', 'lowerRoman', 'decimal'], ')')),
+  preset('lowerLetterDot', 'number', ['a.', 'i.', '1.'], numbered(['lowerLetter', 'lowerRoman', 'decimal'], '.')),
+  preset('upperLetter', 'number', ['A.', '1.', 'a.'], numbered(['upperLetter', 'decimal', 'lowerLetter'], '.')),
+  preset('upperRoman', 'number', ['I.', 'A.', '1.'], numbered(['upperRoman', 'upperLetter', 'decimal'], '.')),
+  preset('lowerRoman', 'number', ['i.', 'a.', '1.'], numbered(['lowerRoman', 'lowerLetter', 'decimal'], '.')),
+  preset('legal', 'multilevel', ['1.', '1.1.', '1.1.1.'], legal),
+];
+
+const DEFAULT_PRESET: Readonly<Record<ListKind, string>> = {
+  bullet: 'disc',
+  number: 'decimal',
+  multilevel: 'legal',
+};
+
+export const listPreset = (id: string): ListPreset | undefined =>
+  LIST_PRESETS.find((entry) => entry.id === id);
+
+const presetOf = (kind: ListKind, id?: string): ListPreset => {
+  const wanted = listPreset(id ?? DEFAULT_PRESET[kind]) ?? listPreset(DEFAULT_PRESET[kind]);
+  if (wanted === undefined) throw new Error(`no list preset for ${kind}`);
+  return wanted;
+};
+
+const bulletLevel = cycling([DISC, CIRCLE, SQUARE]);
+
+const LEVEL_COUNT = 9;
 
 export const NUMBER_FORMATS: Readonly<Record<string, NumberFormat>> = {
   decimal: 'decimal',
@@ -85,6 +133,9 @@ const MAX_START = 32767;
 const MAX_NUM_ID = 2147483647;
 
 const levelIndent = (level: number): number => LEVEL_STEP * (level + 1);
+
+const hangingOf = (spec: BuiltinLevel, level: number): number =>
+  spec.legal === true ? Math.min(levelIndent(level), LEVEL_HANGING + 180 * level) : LEVEL_HANGING;
 
 const clampLevel = (level: number): number =>
   level < 0 ? 0 : level > MAX_NUMBERING_LEVEL ? MAX_NUMBERING_LEVEL : level;
@@ -151,29 +202,45 @@ const setLevelFont = (level: XmlElement, font: string): void => {
 const levelIsBullet = (level: XmlElement): boolean =>
   wAttr(ensureOrderedChild(level, 'numFmt'), 'val') === 'bullet';
 
+const dropLevelFont = (level: XmlElement): void => {
+  const properties = findOrderedChild(level, 'rPr');
+  const fonts = properties === undefined ? undefined : findOrderedChild(properties, 'rFonts');
+  if (properties !== undefined && fonts !== undefined) removeChild(properties, fonts);
+};
+
+const writeLevel = (element: XmlElement, spec: BuiltinLevel): void => {
+  setLevelValue(element, 'numFmt', spec.format);
+  setLevelValue(element, 'lvlText', spec.text);
+  setLevelValue(element, 'suff', 'tab');
+  if (spec.font === undefined) dropLevelFont(element);
+  else setLevelFont(element, spec.font);
+};
+
 const buildLevel = (abstract: XmlElement, level: number, spec: BuiltinLevel): void => {
   const element = createWElement(abstract, 'lvl');
   setWAttr(element, 'ilvl', String(level));
   insertOrdered(abstract, element);
   setLevelValue(element, 'start', '1');
-  setLevelValue(element, 'numFmt', spec.format);
-  setLevelValue(element, 'lvlText', spec.text);
+  writeLevel(element, spec);
   setLevelValue(element, 'lvlJc', 'left');
-  setLevelValue(element, 'suff', 'tab');
-  setLevelIndent(element, levelIndent(level), LEVEL_HANGING);
-  if (spec.font !== undefined) setLevelFont(element, spec.font);
+  setLevelIndent(element, levelIndent(level), hangingOf(spec, level));
 };
 
-const reshapeLevel = (copy: XmlElement, level: number, bullet: boolean): void => {
+const reshapeLevel = (copy: XmlElement, level: number, bullet: boolean, outline: boolean): void => {
   setWAttr(copy, 'ilvl', String(level));
-  if (bullet) {
-    const spec = bulletLevel(level);
-    setLevelValue(copy, 'lvlText', spec.text);
-    if (spec.font !== undefined) setLevelFont(copy, spec.font);
-  } else {
-    setLevelValue(copy, 'lvlText', multiLevelText(level));
-  }
-  setLevelIndent(copy, levelIndent(level), LEVEL_HANGING);
+  const spec = bullet
+    ? bulletLevel(level)
+    : outline
+      ? legal(level)
+      : presetOf('number').level(level);
+  writeLevel(copy, spec);
+  setLevelIndent(copy, levelIndent(level), hangingOf(spec, level));
+};
+
+const isOutline = (abstract: AbstractNumbering): boolean => {
+  const second = abstract.level(1)?.levelText;
+  if (second === undefined) return abstract.multiLevelType === 'multilevel';
+  return second.includes('%1') && second.includes('%2');
 };
 
 export const ensureLevel = (
@@ -190,68 +257,46 @@ export const ensureLevel = (
   const source = elements[elements.length - 1];
   if (source === undefined) return undefined;
   const bullet = levelIsBullet(source);
+  const outline = isOutline(abstract);
   for (let present = elements.length; present <= wanted; present += 1) {
     const copy = cloneNode(source) as XmlElement;
-    reshapeLevel(copy, present, bullet);
+    reshapeLevel(copy, present, bullet, outline);
     insertOrdered(abstract.element, copy);
   }
   if (abstract.multiLevelType === 'singleLevel') {
-    setAbstractValue(abstract.element, 'multiLevelType', 'multilevel');
+    setAbstractValue(abstract.element, 'multiLevelType', 'hybridMultilevel');
   }
   return abstract.level(wanted)?.element;
 };
 
-const levelSpecsOf = (kind: ListKind): readonly BuiltinLevel[] =>
-  kind === 'bullet' ? BULLET_LEVELS : NUMBER_LEVELS;
-
 const multiLevelTypeOf = (kind: ListKind): string =>
-  kind === 'multilevel' ? 'multilevel' : kind === 'bullet' ? 'hybridMultilevel' : 'singleLevel';
+  kind === 'multilevel' ? 'multilevel' : 'hybridMultilevel';
 
-const matchesKind = (
-  model: DocumentModel,
-  instance: NumberingInstance,
-  kind: ListKind,
-): boolean => {
-  const abstract = abstractOf(model, instance);
-  if (abstract === undefined) return false;
-  const first = abstract.level(0);
-  if (first === undefined) return false;
-  if (kind === 'bullet') return first.isBullet;
-  if (kind === 'multilevel') return abstract.multiLevelType === 'multilevel';
-  return !first.isBullet && abstract.multiLevelType !== 'multilevel';
-};
-
-const reusableInstance = (
-  model: DocumentModel,
-  kind: ListKind,
-): NumberingInstance | undefined =>
-  model.numbering?.instances().find((instance) => matchesKind(model, instance, kind));
-
-const definitionFor = (model: DocumentModel, kind: ListKind): NumberingInstance => {
-  const existing = reusableInstance(model, kind);
-  if (existing !== undefined) return existing;
+const createList = (model: DocumentModel, wanted: ListPreset): NumberingInstance => {
   const numbering = model.ensureNumbering();
   const abstract = numbering.createAbstractNumbering();
-  setAbstractValue(abstract.element, 'multiLevelType', multiLevelTypeOf(kind));
   const taken = new Set(numbering.abstractNumbers().map((entry) => entry.nsid ?? ''));
-  const keys = [
-    kind,
-    ...levelSpecsOf(kind).map((spec) => `${spec.format}:${spec.text}:${spec.font ?? ''}`),
-  ];
   let salt = 0;
-  let nsid = nsidHex(hashOf(keys));
+  let nsid = nsidHex(hashOf([wanted.id]));
   while (taken.has(nsid)) {
     salt += 1;
-    nsid = nsidHex(hashOf([...keys, String(salt)]));
+    nsid = nsidHex(hashOf([wanted.id, String(salt)]));
   }
   setAbstractValue(abstract.element, 'nsid', nsid);
-  const specs = levelSpecsOf(kind);
-  const count = kind === 'number' ? 1 : specs.length;
-  for (let level = 0; level < count; level += 1) {
-    const spec = specs[level];
-    if (spec !== undefined) buildLevel(abstract.element, level, spec);
+  setAbstractValue(abstract.element, 'multiLevelType', multiLevelTypeOf(wanted.kind));
+  for (let level = 0; level < LEVEL_COUNT; level += 1) {
+    buildLevel(abstract.element, level, wanted.level(level));
   }
   return numbering.createInstance(abstract.abstractNumId);
+};
+
+const instanceAt = (
+  model: DocumentModel,
+  element: XmlElement | undefined,
+): NumberingInstance | undefined => {
+  if (element === undefined) return undefined;
+  const context = model.numberingFor(numberingPropertiesOf(element).element);
+  return context === undefined ? undefined : model.numbering?.instance(context.numId);
 };
 
 export const listKindAt = (model: DocumentModel, element: XmlElement): ListKind | undefined => {
@@ -264,47 +309,153 @@ export const listKindAt = (model: DocumentModel, element: XmlElement): ListKind 
   const level = abstract.level(context.ilvl);
   if (level === undefined) return undefined;
   if (level.isBullet) return 'bullet';
-  return abstract.multiLevelType === 'multilevel' ? 'multilevel' : 'number';
+  return isOutline(abstract) ? 'multilevel' : 'number';
+};
+
+const presetLevelMatches = (
+  model: DocumentModel,
+  instance: NumberingInstance,
+  wanted: ListPreset,
+  level: number,
+): boolean => {
+  const found = abstractOf(model, instance)?.level(level);
+  if (found === undefined) return false;
+  const spec = wanted.level(level);
+  return found.numFormat === spec.format && found.levelText === spec.text;
+};
+
+export const listPresetAt = (model: DocumentModel, element: XmlElement): string | undefined => {
+  const context = model.numberingFor(numberingPropertiesOf(element).element);
+  const instance = instanceAt(model, element);
+  if (context === undefined || instance === undefined) return undefined;
+  const kind = listKindAt(model, element);
+  return LIST_PRESETS.find(
+    (entry) =>
+      entry.kind === kind &&
+      presetLevelMatches(model, instance, entry, context.ilvl) &&
+      presetLevelMatches(model, instance, entry, context.ilvl === 0 ? 1 : 0),
+  )?.id;
+};
+
+export interface ListNeighbours {
+  readonly before?: XmlElement | undefined;
+  readonly after?: XmlElement | undefined;
+}
+
+export interface ApplyListRequest extends ListNeighbours {
+  readonly kind: ListKind;
+  readonly preset?: string | undefined;
+}
+
+const dropIndent = (element: XmlElement): void => {
+  const indentation = numberingPropertiesOf(element).indentation;
+  indentation.left = undefined;
+  indentation.firstLine = undefined;
+  indentation.hanging = undefined;
 };
 
 export const applyList = (
   model: DocumentModel,
   elements: readonly XmlElement[],
-  kind: ListKind,
+  request: ApplyListRequest,
 ): boolean => {
-  const pending = elements.filter((element) => listKindAt(model, element) !== kind);
+  const { kind } = request;
+  const joinable = (element: XmlElement | undefined): NumberingInstance | undefined => {
+    if (element === undefined || listKindAt(model, element) !== kind) return undefined;
+    const wanted = request.preset;
+    if (wanted !== undefined && listPresetAt(model, element) !== wanted) return undefined;
+    return instanceAt(model, element);
+  };
+  const pending = elements.filter(
+    (element) => request.preset !== undefined || listKindAt(model, element) !== kind,
+  );
   if (pending.length === 0) return false;
-  const instance = definitionFor(model, kind);
+  const inside = elements.filter((element) => !pending.includes(element));
+  const instance =
+    joinable(request.before) ??
+    inside.map(joinable).find((entry) => entry !== undefined) ??
+    joinable(request.after) ??
+    createList(model, presetOf(kind, request.preset));
   for (const element of pending) {
     const numbering = numberingPropertiesOf(element).numbering;
-    const declared = numbering.level;
-    const level = clampLevel(declared ?? 0);
+    const listed = listKindAt(model, element) !== undefined;
+    const level = clampLevel(listed ? listLevelOf(model, element) : (numbering.level ?? 0));
     ensureLevel(model, instance, level);
+    if (!listed) dropIndent(element);
     numbering.numId = instance.numId;
     numbering.level = level;
   }
   return true;
 };
 
-export const removeList = (model: DocumentModel, elements: readonly XmlElement[]): boolean => {
-  const pending: { readonly element: XmlElement; readonly indent: number | undefined }[] = [];
+const isolated = (model: DocumentModel, instance: NumberingInstance): AbstractNumbering | undefined => {
+  const numbering = model.numbering;
+  const abstract = abstractOf(model, instance);
+  if (numbering === undefined || abstract === undefined) return abstract;
+  const shared = numbering
+    .instances()
+    .some((entry) => entry !== instance && entry.abstractNumId === abstract.abstractNumId);
+  if (!shared) return abstract;
+  const copy = numbering.createAbstractNumbering();
+  setAbstractValue(
+    copy.element,
+    'nsid',
+    nsidHex(hashOf([abstract.nsid ?? '', String(copy.abstractNumId)])),
+  );
+  setAbstractValue(copy.element, 'multiLevelType', abstract.multiLevelType ?? 'hybridMultilevel');
+  for (const level of abstract.levelElements()) {
+    insertOrdered(copy.element, cloneNode(level) as XmlElement);
+  }
+  instance.abstractNumId = copy.abstractNumId;
+  return copy;
+};
+
+export const restyleList = (
+  model: DocumentModel,
+  elements: readonly XmlElement[],
+  presetId: string,
+): boolean => {
+  const wanted = listPreset(presetId);
+  if (wanted === undefined) return false;
+  const seen = new Set<NumberingInstance>();
   for (const element of elements) {
-    const properties = numberingPropertiesOf(element);
-    if (model.numberingFor(properties.element) === undefined) continue;
-    const indent = model
+    const instance = instanceAt(model, element);
+    if (instance === undefined || seen.has(instance)) continue;
+    seen.add(instance);
+    const abstract = isolated(model, instance);
+    if (abstract === undefined) continue;
+    setAbstractValue(abstract.element, 'multiLevelType', multiLevelTypeOf(wanted.kind));
+    ensureLevel(model, instance, LEVEL_COUNT - 1);
+    abstract.levelElements().forEach((level, at) => {
+      const spec = wanted.level(at);
+      writeLevel(level, spec);
+      const indent = ensureOrderedChild(ensureOrderedChild(level, 'pPr'), 'ind');
+      setWAttr(indent, 'hanging', String(hangingOf(spec, at)));
+    });
+  }
+  return seen.size > 0;
+};
+
+export const removeList = (
+  model: DocumentModel,
+  elements: readonly XmlElement[],
+  indent: 'keep' | 'clear' = 'keep',
+): boolean => {
+  const pending = elements.flatMap((element) => {
+    if (model.numberingFor(numberingPropertiesOf(element).element) === undefined) return [];
+    const left = model
       .resolveParagraphProperties(Paragraph.of(model.context, element))
       .integer('ind', 'left');
-    pending.push({ element, indent });
-  }
-  if (pending.length === 0) return false;
-  for (const entry of pending) {
-    const properties = numberingPropertiesOf(entry.element);
+    return [{ element, left }];
+  });
+  for (const { element, left } of pending) {
+    const properties = numberingPropertiesOf(element);
     if (properties.numbering.element !== undefined) properties.numbering.remove();
-    else properties.numbering.numId = 0;
-    const indent = entry.indent;
-    if (indent !== undefined && indent > 0) properties.indentation.left = twip(indent);
+    if (model.numberingFor(properties.element) !== undefined) properties.numbering.numId = 0;
+    if (indent === 'clear') dropIndent(element);
+    else if (left !== undefined && left > 0) properties.indentation.left = twip(left);
   }
-  return true;
+  return pending.length > 0;
 };
 
 export interface ListLevelRequest {
@@ -339,41 +490,80 @@ export const setListLevel = (
   return changed;
 };
 
-export const restartList = (
+const membersFrom = (
+  model: DocumentModel,
+  scope: readonly XmlElement[],
+  first: XmlElement,
+  numId: number,
+): readonly XmlElement[] =>
+  scope
+    .slice(Math.max(0, scope.indexOf(first)))
+    .filter(
+      (element) => model.numberingFor(numberingPropertiesOf(element).element)?.numId === numId,
+    );
+
+const moveToInstance = (
   model: DocumentModel,
   elements: readonly XmlElement[],
+  numId: number,
+): void => {
+  for (const element of elements) {
+    const level = listLevelOf(model, element);
+    const numbering = numberingPropertiesOf(element).numbering;
+    numbering.numId = numId;
+    numbering.level = level;
+  }
+};
+
+export const restartList = (
+  model: DocumentModel,
+  scope: readonly XmlElement[],
+  first: XmlElement,
   value: number,
-  level: number | undefined,
 ): boolean => {
   if (!Number.isInteger(value) || value < 0 || value > MAX_START) return false;
   const numbering = model.numbering;
-  if (numbering === undefined) return false;
-  const targets: { readonly element: XmlElement; readonly level: number }[] = [];
-  let instance: NumberingInstance | undefined;
-  for (const element of elements) {
-    const context = model.numberingFor(numberingPropertiesOf(element).element);
-    if (context === undefined) continue;
-    const wanted = clampLevel(level ?? context.ilvl);
-    if (wanted !== context.ilvl) continue;
-    if (instance === undefined) instance = numbering.instance(context.numId);
-    if (instance?.numId !== context.numId) continue;
-    targets.push({ element, level: wanted });
-  }
-  const first = targets[0];
-  if (first === undefined || instance === undefined) return false;
-  if (instance.override(first.level)?.startOverride === value) return false;
+  const instance = instanceAt(model, first);
+  if (numbering === undefined || instance === undefined) return false;
   const abstractNumId = instance.abstractNumId;
-  if (abstractNumId === undefined) return false;
-  if (numbering.maxNumId >= MAX_NUM_ID) return false;
+  if (abstractNumId === undefined || numbering.maxNumId >= MAX_NUM_ID) return false;
+  const level = listLevelOf(model, first);
+  const members = membersFrom(model, scope, first, instance.numId);
   const fresh = numbering.createInstance(abstractNumId);
-  const override = fresh.ensureOverride(first.level);
-  const startOverride = ensureOrderedChild(override, 'startOverride');
-  setWAttr(startOverride, 'val', String(value));
-  for (const target of targets) {
-    const properties = numberingPropertiesOf(target.element).numbering;
-    properties.numId = fresh.numId;
-    properties.level = target.level;
+  const override = fresh.ensureOverride(level);
+  setWAttr(ensureOrderedChild(override, 'startOverride'), 'val', String(value));
+  moveToInstance(model, members, fresh.numId);
+  return true;
+};
+
+export const previousList = (
+  model: DocumentModel,
+  scope: readonly XmlElement[],
+  first: XmlElement,
+): NumberingInstance | undefined => {
+  const own = instanceAt(model, first);
+  const kind = listKindAt(model, first);
+  if (own === undefined || kind === undefined) return undefined;
+  for (let at = scope.indexOf(first) - 1; at >= 0; at -= 1) {
+    const element = scope[at];
+    if (element === undefined || listKindAt(model, element) !== kind) continue;
+    const found = instanceAt(model, element);
+    if (found !== undefined && found !== own) return found;
   }
+  return undefined;
+};
+
+export const continueList = (
+  model: DocumentModel,
+  scope: readonly XmlElement[],
+  first: XmlElement,
+): boolean => {
+  const own = instanceAt(model, first);
+  const earlier = previousList(model, scope, first);
+  if (own === undefined || earlier === undefined) return false;
+  const members = membersFrom(model, scope, first, own.numId);
+  for (const element of members) ensureLevel(model, earlier, listLevelOf(model, element));
+  moveToInstance(model, members, earlier.numId);
   return true;
 };
 
@@ -429,6 +619,7 @@ export const setListFormat = (
     const instance = numbering.instance(context.numId);
     if (instance === undefined) continue;
     const target = clampLevel(request.level ?? context.ilvl);
+    isolated(model, instance);
     const level = ensureLevel(model, instance, target);
     if (level === undefined || seen.has(level)) continue;
     seen.add(level);

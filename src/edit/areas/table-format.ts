@@ -8,7 +8,9 @@ import {
   ensureOrderedChild,
   findOrderedChild,
   propertyOf,
+  removeWAttr,
   setWAttr,
+  wChildren,
 } from '../../model/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import type { EighthPoint } from '../../units/index.js';
@@ -553,6 +555,9 @@ const fitContentSpec = formatSpec<object>(
     properties.layout = 'autofit';
     properties.width.type = 'auto';
     properties.width.twips = twip(0);
+    for (const grid of wChildren(target.element, 'tblGrid')) {
+      for (const column of wChildren(grid, 'gridCol')) removeWAttr(column, 'w');
+    }
     for (const row of target.table.rows()) {
       for (const cell of row.cells()) {
         cell.properties.width.type = 'auto';

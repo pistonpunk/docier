@@ -165,7 +165,7 @@ describe('applying and removing lists', () => {
     expect(numIdsOf(handle)).toEqual([undefined, undefined]);
     expect(await partText(handle)).toContain('w:numFmt w:val="decimal"');
     expect(await execute(handle, 'numbering.numbers')).toBe('ok');
-    expect(numIdsOf(handle)).toEqual([1, 1]);
+    expect(numIdsOf(handle)).toEqual([2, 2]);
   });
 
   it('toggles the same list off and leaves the definition for the undo to remove', async () => {
@@ -388,5 +388,70 @@ describe('the cost of a snapshot', () => {
     const restored = session.snapshot().numbering;
     expect(restored).not.toBe(refreshed);
     expect(serializeXmlNode(restored.root as XmlElement)).toBe(firstXml);
+  });
+});
+
+describe('lists the way people use them', () => {
+  const textsOf = (handle: EditorHandle): readonly string[] =>
+    (handle.layout?.pages ?? []).flatMap((page) =>
+      page.blocks.map((block) => (block.lines[0]?.runs ?? []).map((item) => item.text).join('|')),
+    );
+
+  const caretAt = async (handle: EditorHandle, index: number, offset = 0): Promise<void> => {
+    const slot = slotsOf(handle)[index];
+    if (slot === undefined) throw new Error('no slot');
+    await execute(handle, 'selection.setCaret', { pos: pos((slot.start as number) + offset) });
+  };
+
+  const type = async (handle: EditorHandle, text: string): Promise<void> => {
+    for (const character of text) await execute(handle, 'edit.insertText', { text: character });
+  };
+
+  it('starts a separate list at 1 and joins the one next to it', async () => {
+    const handle = await handleOf({
+      body: bodyOf(...['a', 'b', 'x', 'c', 'd'].map((value) => paragraphText(value))),
+    });
+    await caretAt(handle, 0);
+    await execute(handle, 'numbering.numbers');
+    await caretAt(handle, 1);
+    await execute(handle, 'numbering.numbers');
+    await caretAt(handle, 3);
+    await execute(handle, 'numbering.numbers');
+    await caretAt(handle, 4);
+    await execute(handle, 'numbering.numbers');
+    expect(textsOf(handle)).toEqual(['1.|a', '2.|b', 'x', '1.|c', '2.|d']);
+
+    await caretAt(handle, 3);
+    await execute(handle, 'numbering.continue');
+    expect(textsOf(handle)).toEqual(['1.|a', '2.|b', 'x', '3.|c', '4.|d']);
+    await execute(handle, 'numbering.restart', { value: 7 });
+    expect(textsOf(handle)).toEqual(['1.|a', '2.|b', 'x', '7.|c', '8.|d']);
+  });
+
+  it('turns typed markers into lists and gives the characters back on undo', async () => {
+    const handle = await handleOf({ body: bodyOf(paragraphText('')) });
+    await caretAt(handle, 0);
+    await type(handle, 'a) ');
+    await execute(handle, 'edit.autoformat');
+    await type(handle, 'x');
+    expect(textsOf(handle)).toEqual(['a)|x']);
+    await execute(handle, 'history.undo');
+    await execute(handle, 'history.undo');
+    expect(slotsOf(handle).length).toBe(1);
+    expect(handle.session?.textOf({ start: pos(0), end: slotsOf(handle)[0]?.textEnd ?? pos(0) })).toBe('a) ');
+  });
+
+  it('changes the style of the whole list from one item', async () => {
+    const handle = await handleOf({
+      body: bodyOf(...['a', 'b', 'c'].map((value) => paragraphText(value))),
+    });
+    await selectAll(handle);
+    await execute(handle, 'numbering.numbers');
+    await caretAt(handle, 1);
+    await execute(handle, 'format.increaseIndent');
+    await execute(handle, 'numbering.multilevel', { preset: 'legal' });
+    expect(textsOf(handle).map((value) => value.split('|')[0])).toEqual(['1.', '1.1.', '2.']);
+    await execute(handle, 'format.decreaseIndent');
+    expect(textsOf(handle).map((value) => value.split('|')[0])).toEqual(['1.', '2.', '3.']);
   });
 });

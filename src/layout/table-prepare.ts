@@ -239,6 +239,24 @@ const declaredWidths = (table: IngestedTable, available: Mp): readonly (Mp | und
   return out;
 };
 
+const keptWidths = (
+  table: IngestedTable,
+  requirements: readonly ColumnRequirement[],
+  available: Mp,
+): readonly Mp[] | undefined => {
+  const declared = declaredWidths(table, available);
+  const widths: Mp[] = [];
+  let total = 0;
+  for (let index = 0; index < table.columnCount; index += 1) {
+    const width = declared[index] ?? table.grid[index];
+    if (width === undefined || width <= 0) return undefined;
+    widths.push(width);
+    total += width;
+  }
+  const least = requirements.reduce((sum, entry) => sum + entry.min, 0);
+  return declared.every((width) => width === undefined) && total < least ? undefined : widths;
+};
+
 const resolveColumns = (
   table: IngestedTable,
   requirements: readonly ColumnRequirement[],
@@ -256,7 +274,15 @@ const resolveColumns = (
       available,
     });
   }
-  return resolveAutofit(requirements, target ?? minMp(mp(preferredTotal), available));
+  const kept = keptWidths(table, requirements, available);
+  if (kept === undefined) {
+    return resolveAutofit(requirements, target ?? minMp(mp(preferredTotal), available));
+  }
+  const wanted = kept.map((width, index) => {
+    const min = requirements[index]?.min ?? mp(0);
+    return { min, preferred: maxMp(width, min) };
+  });
+  return resolveAutofit(wanted, target ?? minMp(mp(kept.reduce((sum, width) => sum + width, 0)), available));
 };
 
 const neighbourAt = (row: IngestedRow, column: number): IngestedCell | undefined => {

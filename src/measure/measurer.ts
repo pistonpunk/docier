@@ -70,6 +70,25 @@ export const segmentClusters = (
   return clusters;
 };
 
+export interface CoveredCluster {
+  readonly cluster: MeasuredCluster;
+  readonly fallback: boolean;
+}
+
+export const coverClusters = (
+  measurer: TextMeasurer,
+  family: string,
+  text: string,
+  style?: ClusterStyle,
+): readonly CoveredCluster[] =>
+  measurer.clusters(family, text, style).map((cluster) => {
+    if (cluster.glyph || family === measurer.fallbackFamily) return { cluster, fallback: false };
+    const other = measurer.clusters(measurer.fallbackFamily, cluster.text, style)[0];
+    return other?.glyph === true
+      ? { cluster: other, fallback: true }
+      : { cluster, fallback: false };
+  });
+
 export const measureUnits = (
   measurer: TextMeasurer,
   family: string,

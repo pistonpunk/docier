@@ -224,12 +224,7 @@ const leaveList = (
         setListLevel(model, [slot.element], { delta: -1 });
         return;
       }
-      removeList(model, [slot.element]);
-      if (step === 'keepIndent') return;
-      const indentation = ParagraphProperties.inOwner(slot.element).indentation;
-      indentation.left = undefined;
-      indentation.firstLine = undefined;
-      indentation.hanging = undefined;
+      removeList(model, [slot.element], step === 'keepIndent' ? 'keep' : 'clear');
     });
   });
   session.touched(slot.story);

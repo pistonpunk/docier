@@ -392,12 +392,12 @@ describe('numbering counters', () => {
     expect(numberTexts(result)).toEqual(['1.', '1.1.', '2.', '2.2.']);
   });
 
-  it('resets the counter for a second list instance', async () => {
+  it('continues the count in a second instance of the same definition', async () => {
     const result = await layoutWith(
       bodyOf(numbered('one'), numbered('two'), numbered('fresh', 2)),
       numberingPart([level0], `<w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num>`),
     );
-    expect(numberTexts(result)).toEqual(['1.', '2.', '1.']);
+    expect(numberTexts(result)).toEqual(['1.', '2.', '3.']);
   });
 
   it('honours a startOverride on a second list instance', async () => {
@@ -444,8 +444,8 @@ describe('numbering counters', () => {
       numberingXml(''),
     );
     const targets = paragraphsOf(model);
-    expect(applyList(model, targets, 'number')).toBe(true);
-    expect(restartList(model, [targets[2] as XmlElement], 7, 0)).toBe(true);
+    expect(applyList(model, targets, { kind: 'number' })).toBe(true);
+    expect(restartList(model, targets, targets[2] as XmlElement, 7)).toBe(true);
     expect(numberTexts(layoutDocument(model))).toEqual(['1.', '2.', '7.']);
   });
 
@@ -454,21 +454,21 @@ describe('numbering counters', () => {
       bodyOf(numbered('a'), numbered('b', 1, 1), numbered('c', 1, 2)),
       numberingXml(''),
     );
-    expect(applyList(model, paragraphsOf(model), 'multilevel')).toBe(true);
+    expect(applyList(model, paragraphsOf(model), { kind: 'multilevel' })).toBe(true);
     const result = layoutDocument(model);
     expect(numberTexts(result)).toEqual(['1.', '1.1.', '1.1.1.']);
-        expect(runAt(result, 0, 0).x).toBe(CONTENT_X + 18000);
-    expect(runAt(result, 1, 0).x).toBe(CONTENT_X + 54000);
-    expect(runAt(result, 2, 0).x).toBe(CONTENT_X + 90000);
+    expect(runAt(result, 0, 0).x).toBe(CONTENT_X + 18000);
+    expect(runAt(result, 1, 0).x).toBe(CONTENT_X + 45000);
+    expect(runAt(result, 2, 0).x).toBe(CONTENT_X + 72000);
     expect(runAt(result, 0, 1).x).toBe(CONTENT_X + 36000);
     expect(runAt(result, 1, 1).x).toBe(CONTENT_X + 72000);
-    expect(runAt(result, 2, 1).x).toBe(CONTENT_X + 144000);
+    expect(runAt(result, 2, 1).x).toBe(CONTENT_X + 108000);
   });
 
   it('follows a format change made by the commands', async () => {
     const model = await openWith(bodyOf(numbered('one')), numberingXml(''));
     const targets = paragraphsOf(model);
-    expect(applyList(model, targets, 'number')).toBe(true);
+    expect(applyList(model, targets, { kind: 'number' })).toBe(true);
     expect(setListFormat(model, targets, { level: 0, format: 'lowerRoman' })).toBe(true);
     expect(numberTexts(layoutDocument(model))).toEqual(['i.']);
   });
@@ -614,7 +614,7 @@ describe('numbered lists already in a document', () => {
 describe('numbering is part of the document hash', () => {
   const body = bodyOf(numbered('one'), numbered('two'));
   const restarting = bodyOf(numbered('one'), numbered('two', 2));
-  const secondInstance = `<w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num>`;
+  const secondInstance = `<w:num w:numId="2"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>`;
 
   const hashOf = async (text: string, numbering: string): Promise<string> =>
     (await layoutWith(text, numbering)).documentHash;

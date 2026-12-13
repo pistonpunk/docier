@@ -296,6 +296,43 @@ const appendText = (run: XmlElement, value: string): void => {
   run.selfClosing = false;
 };
 
+const overwriteIn = (element: XmlElement, at: number, from: number, text: string): void => {
+  let cursor = at;
+  for (const child of childElements(element)) {
+    if (isWElement(child, RUN_PROPERTY_LOCAL_NAME)) continue;
+    const length = contentLength(child);
+    const start = Math.max(from, cursor);
+    const end = Math.min(from + text.length, cursor + length);
+    if (end > start) {
+      if (isTextElement(child)) {
+        const current = textOfElement(child);
+        setElementText(
+          child,
+          current.slice(0, start - cursor) +
+            text.slice(start - from, end - from) +
+            current.slice(end - cursor),
+        );
+      } else {
+        overwriteIn(child, cursor, from, text);
+      }
+    }
+    cursor += length;
+  }
+};
+
+export const overwriteText = (
+  model: DocumentModel,
+  paragraph: XmlElement,
+  from: number,
+  text: string,
+): void => {
+  for (const span of runSpans(model, paragraph)) {
+    if (span.end <= from || span.start >= from + text.length) continue;
+    overwriteIn(span.element, span.start, from, text);
+  }
+  model.context.forgetSubtree(paragraph);
+};
+
 export interface InsertionPoint {
   readonly parent: XmlElement;
   readonly index: number;

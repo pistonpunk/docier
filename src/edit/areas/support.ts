@@ -19,6 +19,7 @@ import type { SectionProperties } from '../../model/index.js';
 import { SectionProperties as SectionPropertiesClass } from '../../model/index.js';
 import type { EditCommandHost } from '../commands.js';
 import type { EditSelection } from '../selection.js';
+import { selectedSlots } from '../scope.js';
 import type { ParagraphSlot } from '../session.js';
 
 export interface AreaHost extends EditCommandHost {
@@ -49,18 +50,16 @@ export const rangeOfSelection = (selection: EditSelection): DocRange => {
 export const documentSection = (host: AreaHost): SectionProperties =>
   SectionPropertiesClass.inOwner(host.session.model.body().element);
 
+export const slotsOf = (host: AreaHost): readonly ParagraphSlot[] =>
+  selectedSlots(host.session, host.selection);
+
 export const forEachSlot = (
   host: AreaHost,
   visit: (slot: ParagraphSlot) => boolean,
 ): boolean => {
-  const range = rangeOfSelection(host.selection);
   let changed = false;
   const regions = host.session.changeRegions(() => {
-    for (const slot of host.session.slots()) {
-      if ((slot.end as number) <= (range.start as number)) continue;
-      if ((slot.start as number) > (range.end as number)) break;
-      if (visit(slot)) changed = true;
-    }
+    for (const slot of slotsOf(host)) if (visit(slot)) changed = true;
   });
   return changed || regions;
 };

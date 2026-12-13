@@ -952,7 +952,7 @@ export const attachInput = (host: InputHost): InputHandle => {
 
   const typeText = (text: string): void => {
     run('edit.insertText', { text });
-    if (text === ' ') run('edit.autoformat');
+    if (text === ' ' && host.commands.isEnabled(`${PREFIX}edit.autoformat`)) run('edit.autoformat');
   };
 
   listen<InputEvent>(field, 'beforeinput', (event) => {

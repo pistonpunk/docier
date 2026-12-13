@@ -11,13 +11,15 @@ export {
   scaleUnits,
 } from './metrics.js';
 
-export type { ClusterStyle, MeasuredCluster, TextMeasurer } from './measurer.js';
+export type { ClusterStyle, CoveredCluster, MeasuredCluster, TextMeasurer
+} from './measurer.js';
 export {
   clusterLength,
   isCombiningMark,
   isVariationSelector,
   measureUnits,
   segmentClusters,
+  coverClusters,
 } from './measurer.js';
 
 export type { DeterministicFontSpec, DeterministicMeasurerOptions } from './deterministic.js';

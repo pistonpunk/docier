@@ -4,6 +4,8 @@ import { MAX_NUMBERING_LEVEL, parseLevelText } from '../model/index.js';
 export interface NumberingLevelSource {
   readonly levelOf: (level: number) => NumberingLevel | undefined;
   readonly startOf: (level: number) => number;
+  readonly list?: number | undefined;
+  readonly restartsFrom?: number | undefined;
 }
 
 export interface CounterValues {
@@ -15,19 +17,27 @@ const clampLevel = (level: number): number =>
   level < 0 ? 0 : level > MAX_NUMBERING_LEVEL ? MAX_NUMBERING_LEVEL : level;
 
 export class NumberingCounters {
-  private readonly byInstance = new Map<number, (number | undefined)[]>();
+  private readonly byList = new Map<number, (number | undefined)[]>();
+  private readonly started = new Set<number>();
 
-  private slots(numId: number): (number | undefined)[] {
-    const existing = this.byInstance.get(numId);
+  private slots(list: number): (number | undefined)[] {
+    const existing = this.byList.get(list);
     if (existing !== undefined) return existing;
     const created: (number | undefined)[] = [];
     for (let level = 0; level <= MAX_NUMBERING_LEVEL; level += 1) created.push(undefined);
-    this.byInstance.set(numId, created);
+    this.byList.set(list, created);
     return created;
   }
 
   advance(numId: number, ilvl: number, source: NumberingLevelSource): CounterValues {
-    const slots = this.slots(numId);
+    const slots = this.slots(source.list ?? numId);
+    if (!this.started.has(numId)) {
+      this.started.add(numId);
+      const from = source.restartsFrom;
+      if (from !== undefined) {
+        for (let level = from; level <= MAX_NUMBERING_LEVEL; level += 1) slots[level] = undefined;
+      }
+    }
     const level = clampLevel(ilvl);
     const start = source.startOf(level);
     const previous = slots[level];

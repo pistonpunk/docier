@@ -392,7 +392,16 @@ const advanceNumbering = (
   const numbering = model.numbering;
   const levelOf = (at: number) => numbering?.levelFor(numId, at);
   const startOf = (at: number) => numbering?.startFor(numId, at) ?? 1;
-  const values = counters.advance(numId, ilvl, { levelOf, startOf });
+  const instance = numbering?.instance(numId);
+  const restarts = (instance?.overrides() ?? [])
+    .filter((entry) => entry.startOverride !== undefined)
+    .map((entry) => entry.ilvl);
+  const values = counters.advance(numId, ilvl, {
+    levelOf,
+    startOf,
+    list: instance?.abstractNumId,
+    restartsFrom: restarts.length === 0 ? undefined : Math.min(...restarts),
+  });
   const text = numberTextOf({
     levelText: plan.levelText,
     formatOf: (at) => levelOf(at)?.numFormat,

@@ -1,16 +1,26 @@
 import type { CommandDefinition } from '../../api/types.js';
+import type { DocRange } from '../../layout/index.js';
+import { docPos } from '../../layout/index.js';
+import type { DocumentModel, LineSpacingRule, TabStop } from '../../model/index.js';
+import {
+  Paragraph,
+  ParagraphProperties,
+  RunProperties,
+  findOrderedChild,
+} from '../../model/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import { twip } from '../../units/index.js';
-import { ParagraphProperties, RunProperties } from '../../model/index.js';
-import type { LineSpacingRule, TabStop } from '../../model/index.js';
 import { activeMarks, setRunFormat } from '../actions.js';
-import { runSpans } from '../mutation.js';
-import { docPos } from '../../layout/index.js';
-import type { DocPos, DocRange } from '../../layout/index.js';
-import { caretSelection } from '../selection.js';
+import { marksFrom } from '../inspect.js';
+import { listKindAt, setListLevel } from '../list.js';
+import { overwriteText, paragraphTextOf, runSpans } from '../mutation.js';
+import { selectedRanges } from '../scope.js';
+import { isCollapsed } from '../selection.js';
 import { applyCase, isCaseMode } from '../text-case.js';
 import type { CaseMode } from '../text-case.js';
-import { areaCommand, forEachSlot, NEEDS_VALUE, rangeOfSelection, writingAt } from './support.js';
+import { wordAt } from '../words.js';
+import { mutateList } from './numbering.js';
+import { NEEDS_VALUE, areaCommand, forEachSlot, slotsOf, writingAt } from './support.js';
 import type { AreaHost, AreaSpec } from './support.js';
 
 export interface IndentArgs {
@@ -150,13 +160,33 @@ const nudgeIndent = (
   label,
   category: 'format',
   permissions: ['format'],
-  run: (active, args) =>
-    forEachSlot(active, (slot) =>
-      applyIndent(slot.element, {
-        deltaTwips: args.deltaTwips ?? delta,
-        target: args.target ?? 'left',
-      }),
-    ),
+  run: (active, args) => {
+    const model = active.session.model;
+    const step = args?.deltaTwips ?? delta;
+    const target = args?.target ?? 'left';
+    const slots = slotsOf(active);
+    const listed =
+      target === 'left'
+        ? slots
+            .map((slot) => slot.element)
+            .filter((element) => listKindAt(model, element) !== undefined)
+        : [];
+    const levels =
+      listed.length > 0 &&
+      mutateList(active, listed, () => setListLevel(model, listed, { delta: Math.sign(step) }));
+    const moved = forEachSlot(active, (slot) => {
+      if (listed.includes(slot.element)) return false;
+      const resolved = model
+        .resolveParagraphProperties(Paragraph.of(model.context, slot.element))
+        .integer('ind', 'left');
+      const direct = ParagraphProperties.inOwner(slot.element).indentation.left;
+      if (target !== 'left' || direct !== undefined || resolved === undefined) {
+        return applyIndent(slot.element, { deltaTwips: step, target });
+      }
+      return applyIndent(slot.element, { leftTwips: Math.max(0, resolved + step) });
+    });
+    return levels || moved;
+  },
 });
 
 const spacingSpec = (
@@ -247,19 +277,43 @@ const tabsSpec: AreaSpec<TabArgs> = {
     }),
 };
 
-const directSize = (host: AreaHost): number | undefined => {
-  const model = host.session.model;
-  const range = rangeOfSelection(host.selection);
-  for (const slot of host.session.slots()) {
-    if ((slot.end as number) <= (range.start as number)) continue;
-    if ((slot.start as number) > (range.end as number)) break;
-    for (const span of runSpans(model, slot.element)) {
-      if (span.end <= span.start) continue;
-      const size = RunProperties.inOwner(span.element).size;
-      if (size !== undefined) return size as number;
+const stepOf = (size: number, grow: boolean): number => {
+  const ladder = grow ? FONT_LADDER : [...FONT_LADDER].reverse();
+  return ladder.find((value) => (grow ? value > size : value < size)) ?? size;
+};
+
+const stepSizes = (active: AreaHost, grow: boolean): boolean => {
+  const session = active.session;
+  const model = session.model;
+  let changed = false;
+  for (const range of selectedRanges(session, active.selection)) {
+    for (const slot of session.slots()) {
+      const from = Math.max(range.start as number, slot.start as number);
+      const to = Math.min(range.end as number, slot.textEnd as number);
+      if (to <= from) continue;
+      const base = slot.start as number;
+      const pieces = runSpans(model, slot.element).flatMap((span) => {
+        const start = Math.max(from, base + span.start);
+        const end = Math.min(to, base + span.end);
+        if (end <= start) return [];
+        const size = marksFrom(
+          model.resolveRunProperties(
+            Paragraph.of(model.context, slot.element),
+            findOrderedChild(span.element, 'rPr'),
+          ),
+        ).sizeHalfPoints;
+        return [{ start: docPos(start), end: docPos(end), size: size ?? DEFAULT_FONT_HALF_POINTS }];
+      });
+      for (const piece of pieces) {
+        const next = stepOf(piece.size, grow);
+        if (next === piece.size) continue;
+        if (session.applyRunFormat({ start: piece.start, end: piece.end }, { sizeHalfPoints: next })) {
+          changed = true;
+        }
+      }
     }
   }
-  return undefined;
+  return changed;
 };
 
 const stepFontSpec = (id: string, label: string, grow: boolean): AreaSpec<Record<string, never>> => ({
@@ -268,11 +322,10 @@ const stepFontSpec = (id: string, label: string, grow: boolean): AreaSpec<Record
   category: 'format',
   permissions: ['format'],
   run: (active) => {
-    const current = directSize(active) ?? activeMarks(active)?.sizeHalfPoints ?? DEFAULT_FONT_HALF_POINTS;
-    const ladder = grow ? FONT_LADDER : [...FONT_LADDER].reverse();
-    const next = ladder.find((value) => (grow ? value > current : value < current));
-    if (next === undefined) return false;
-    return setRunFormat(active, { sizeHalfPoints: next }).changed;
+    if (!isCollapsed(active.selection)) return stepSizes(active, grow);
+    const current = activeMarks(active)?.sizeHalfPoints ?? DEFAULT_FONT_HALF_POINTS;
+    const next = stepOf(current, grow);
+    return next !== current && setRunFormat(active, { sizeHalfPoints: next }).changed;
   },
 });
 
@@ -280,21 +333,20 @@ export interface CaseArgs {
   readonly mode?: CaseMode | undefined;
 }
 
-const wordRangeAround = (host: AreaHost, pos: DocPos): DocRange => {
-  const slot = host.session.resolve(pos)?.slot;
-  if (slot === undefined) return { start: pos, end: pos };
-  const text = host.session.textOf({ start: slot.start, end: slot.textEnd });
-  const offset = Math.min(Math.max(0, (pos as number) - (slot.start as number)), text.length);
-  const letter = /[\p{L}\p{N}]/u;
-  let from = offset;
-  let to = offset;
-  while (from > 0 && letter.test(text[from - 1] ?? '')) from -= 1;
-  while (to < text.length && letter.test(text[to] ?? '')) to += 1;
-  if (from === to) return { start: pos, end: pos };
-  return {
-    start: docPos((slot.start as number) + from),
-    end: docPos((slot.start as number) + to),
-  };
+const recase = (model: DocumentModel, paragraph: XmlElement, from: number, to: number, mode: CaseMode): boolean => {
+  const before = paragraphTextOf(model, paragraph).slice(from, to);
+  const after = applyCase(before, mode);
+  if (after === before || after.length !== before.length) return false;
+  overwriteText(model, paragraph, from, after);
+  return true;
+};
+
+const wordRange = (host: AreaHost): readonly DocRange[] => {
+  const target = host.session.resolve(host.selection.focus);
+  if (target === undefined) return [];
+  const word = wordAt(paragraphTextOf(host.session.model, target.slot.element), target.offset);
+  const base = target.slot.start as number;
+  return [{ start: docPos(base + word.start), end: docPos(base + word.end) }];
 };
 
 const changeCaseSpec: AreaSpec<CaseArgs> = {
@@ -311,25 +363,25 @@ const changeCaseSpec: AreaSpec<CaseArgs> = {
   run: (host, args) => {
     const mode = args?.mode;
     if (!isCaseMode(mode) || !host.editable) return false;
-    const selection = host.selection;
-    const range =
-      (selection.focus as number) === (selection.anchor as number)
-        ? wordRangeAround(host, selection.focus)
-        : rangeOfSelection(selection);
-    if ((range.end as number) <= (range.start as number)) return false;
-    const before = host.session.textOf(range);
-    const after = applyCase(before, mode);
-    if (after === before) return false;
+    const session = host.session;
+    const ranges = isCollapsed(host.selection)
+      ? wordRange(host)
+      : selectedRanges(session, host.selection);
     return writingAt(host, () => {
-      const removed = host.session.deleteRange(range);
-      const inserted = host.session.insertText(
-        { start: range.start, end: range.start },
-        after,
-      );
-      if (removed || inserted) {
-        host.setSelection(caretSelection(docPos(range.start), 'downstream'), 'input');
+      let changed = false;
+      for (const range of ranges) {
+        for (const slot of session.slots()) {
+          const from = Math.max(range.start as number, slot.start as number);
+          const to = Math.min(range.end as number, slot.textEnd as number);
+          if (to <= from) continue;
+          const base = slot.start as number;
+          if (recase(session.model, slot.element, from - base, to - base, mode)) {
+            session.touched(slot.story);
+            changed = true;
+          }
+        }
       }
-      return removed || inserted;
+      return changed;
     });
   },
 };

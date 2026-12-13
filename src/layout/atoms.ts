@@ -1,6 +1,8 @@
 import type { Mp } from '../units/index.js';
 import { mp, roundHalfEven } from '../units/index.js';
 import type { MeasuredCluster, TextMeasurer } from '../measure/index.js';
+import { coverClusters } from '../measure/index.js';
+import { symbolText } from './symbols.js';
 import type { RunFormat } from './format.js';
 import type { FontFace } from './fonts.js';
 import type { IngestedItem, IngestedParagraph } from './ingest.js';
@@ -174,8 +176,10 @@ export const atomize = (
       : format;
 
     for (const item of run.items) {
+      const symbol = item.kind === 'symbol' ? symbolText(item.family, item.text) : undefined;
+      const family = symbol === undefined ? item.family : options.measurer.fallbackFamily;
       const itemFormat =
-        item.family === format.requestedFamily ? format : { ...format, requestedFamily: item.family };
+        family === format.requestedFamily ? format : { ...format, requestedFamily: family };
       const face = options.faceOf(itemFormat, item);
       const smallFace = smallCaps ? options.faceOf(smallFormat, item) : face;
       const base = item.docStart as number;
@@ -204,8 +208,10 @@ export const atomize = (
         continue;
       }
 
-      const rendered = renderText(item.text, capitalise);
-      const clusters = options.measurer.clusters(face.family, rendered.text, face);
+      const rendered = renderText(symbol ?? item.text, capitalise);
+      const clusters = coverClusters(options.measurer, face.family, rendered.text, face);
+      const fallbackOf = (from: RunFormat): FontFace =>
+        options.faceOf({ ...from, requestedFamily: options.measurer.fallbackFamily }, item);
       let covered = 0;
       let pendingText: string[] = [];
       let pendingUnits: number[] = [];
@@ -264,12 +270,17 @@ export const atomize = (
       };
 
       for (;;) {
-        const cluster = clusters[covered];
-        if (cluster === undefined) break;
+        const entry = clusters[covered];
+        if (entry === undefined) break;
+        const cluster = entry.cluster;
         const codePoint = cluster.codePoint;
         const at = rendered.origins[covered] ?? 0;
-        const clusterFace =
-          smallCaps && isLowercaseLetter(codePoint) ? smallFace : face;
+        const small = smallCaps && isLowercaseLetter(codePoint);
+        const clusterFace = entry.fallback
+          ? fallbackOf(small ? smallFormat : itemFormat)
+          : small
+            ? smallFace
+            : face;
         if (clusterFace !== pendingFace && pendingText.length > 0) flush(false, false);
 
         if (codePoint === SOFT_HYPHEN) {

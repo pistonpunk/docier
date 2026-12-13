@@ -3,6 +3,7 @@ import { mp } from '../units/index.js';
 import { roundHalfEven } from '../units/index.js';
 import type { LineBox, TextMeasurer } from '../measure/index.js';
 import type { IngestedNumbering, IngestedParagraph } from './ingest.js';
+import { symbolText } from './symbols.js';
 import type { Atom, LeaderGlyph } from './atoms.js';
 import { atomize } from './atoms.js';
 import { NO_ANNOTATION } from '../model/index.js';
@@ -60,8 +61,23 @@ const prefixAtom = (
   text: string,
 ): Atom | undefined => {
   if (text === '') return undefined;
-  const face = context.fonts.face(numbering.format, paragraph.format.spacing);
-  const clusters = context.measurer.clusters(face.family, text, face);
+  const { measurer } = context;
+  const family = numbering.format.requestedFamily;
+  const symbol = symbolText(family, text);
+  const shown = symbol ?? text;
+  const own = context.fonts.face(
+    symbol === undefined ? numbering.format : { ...numbering.format, requestedFamily: measurer.fallbackFamily },
+    paragraph.format.spacing,
+  );
+  const covered = measurer.clusters(own.family, shown, own).every((cluster) => cluster.glyph);
+  const face =
+    covered || own.family === measurer.fallbackFamily
+      ? own
+      : context.fonts.face(
+          { ...numbering.format, requestedFamily: measurer.fallbackFamily },
+          paragraph.format.spacing,
+        );
+  const clusters = measurer.clusters(face.family, shown, face);
   const units: number[] = [];
   const lengths: number[] = [];
   for (const cluster of clusters) {
@@ -71,7 +87,7 @@ const prefixAtom = (
   return {
     id,
     kind,
-    text,
+    text: shown,
     face,
     object: undefined,
     units,
