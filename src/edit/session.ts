@@ -5,7 +5,7 @@ import { LayoutCache } from '../layout/cache.js';
 import type { LayoutOptions } from '../layout/index.js';
 import type { XmlElement, XmlNode } from '../ooxml/xml/index.js';
 import { ShadowStore, createDeclaration, createDocument, sameNode, serializeXmlNode } from '../ooxml/xml/index.js';
-import { cloneNode } from '../ooxml/xml/tree.js';
+import { cloneElement, cloneNode } from '../ooxml/xml/tree.js';
 import { bytesEqual } from '../ooxml/bytes.js';
 import type { Relationship } from '../ooxml/relationships.js';
 import type { DocumentModel, Story } from '../model/index.js';
@@ -169,8 +169,6 @@ const numberingKeyOf = (element: XmlElement): string => {
   }
   return element.localName;
 };
-
-const cloneElement = (element: XmlElement): XmlElement => cloneNode(element) as XmlElement;
 
 const captureNumbering = (model: DocumentModel): NumberingSnapshot => {
   const numbering = model.numbering;

@@ -93,23 +93,5 @@ export const wordAt = (text: string, at: number): { readonly start: number; read
   return { start, end };
 };
 
-export const sentenceAt = (text: string, at: number): { readonly start: number; readonly end: number } => {
-  const isTerminator = (character: string | undefined): boolean =>
-    character === '.' || character === '!' || character === '?' || character === '\n';
-  let start = 0;
-  for (let index = 0; index < at; index += 1) {
-    if (isTerminator(text[index])) {
-      let cursor = index + 1;
-      while (cursor < at && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1;
-      start = cursor;
-    }
-  }
-  let end = text.length;
-  for (let index = at; index < text.length; index += 1) {
-    if (isTerminator(text[index])) {
-      end = index + 1;
-      break;
-    }
-  }
-  return { start, end };
-};
+export const foldedText = (text: string): string =>
+  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

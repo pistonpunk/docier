@@ -4,8 +4,6 @@ export type {
   LevelTextSegment,
   MultiLevelType,
   NumberFormat,
-  NumberingLevelOrigin,
-  ResolvedNumberingLevel,
 } from './level.js';
 export {
   MAX_NUMBERING_LEVEL,
@@ -16,7 +14,7 @@ export {
 
 export { AbstractNumbering } from './abstract-numbering.js';
 
-export type { LevelOverride, NumberingSource, ParagraphNumbering } from './instance.js';
+export type { LevelOverride } from './instance.js';
 export {
   NumberingInstance,
   isNumberingRemoved,

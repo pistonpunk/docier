@@ -71,18 +71,7 @@ export {
 } from './nodes.js';
 
 export type { LinkAnnotation, RunAnnotation, TokenAnnotation } from './annotation.js';
-export {
-  NO_ANNOTATION,
-  annotateRuns,
-  annotationIsEmpty,
-  commentIdOf,
-} from './annotation.js';
+export { NO_ANNOTATION, annotateRuns, commentIdOf } from './annotation.js';
 
 export type { FieldInstruction, FieldSpan, FieldSwitch, SimpleFieldSpan } from './field.js';
-export {
-  collectRuns,
-  fieldSwitchArgument,
-  parseFieldInstruction,
-  scanFields,
-  scanSimpleFields,
-} from './field.js';
+export { collectRuns, parseFieldInstruction, scanFields, scanSimpleFields } from './field.js';

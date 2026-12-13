@@ -10,6 +10,7 @@ import {
   TEMPLATE_CONTENT_TYPE,
   extensionOf,
   isWordMainContentType,
+  compareStrings,
 } from './content-types.js';
 import { DocierError, DocierParseError } from './errors.js';
 import {
@@ -216,8 +217,6 @@ const toBytes = async (source: PackageSource): Promise<Uint8Array> => {
     code: 'NOT_A_PACKAGE',
   });
 };
-
-const compareNames = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const orderBucket = (name: string, mainPartName: string): number => {
   if (name === CONTENT_TYPES_PART_NAME) return 0;
@@ -1016,7 +1015,7 @@ export class DocxPackage {
     return [...names].sort(
       (a, b) =>
         orderBucket(a, this.mainDocumentPartName) - orderBucket(b, this.mainDocumentPartName) ||
-        compareNames(a, b),
+        compareStrings(a, b),
     );
   }
 

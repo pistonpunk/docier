@@ -1,3 +1,4 @@
+import { blocksById } from '../paint/page-blocks.js';
 import type {
   BlockFragment,
   CellFragment,
@@ -27,12 +28,6 @@ export interface PagePaintContext {
   readonly options: ResolvedRenderOptions;
   readonly images: ImageRegistry;
 }
-
-const blocksById = (page: PageFragment): ReadonlyMap<number, BlockFragment> => {
-  const map = new Map<number, BlockFragment>();
-  for (const block of page.blocks) map.set(block.id, block);
-  return map;
-};
 
 export const paintBlock = (
   parent: HTMLElement,

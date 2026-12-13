@@ -1,6 +1,5 @@
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import { W_NAMESPACE } from '../../ooxml/namespaces.js';
-import { isOn } from '../xml.js';
 
 export const BOOLEAN_ELEMENTS: ReadonlySet<string> = new Set([
   'b',
@@ -159,17 +158,4 @@ export const entriesOf = (properties: XmlElement | undefined): readonly Property
     }
   }
   return entries;
-};
-
-export const entryBoolean = (entry: PropertyEntry): boolean => isOn(entry.value) ?? true;
-
-export const childPropertyNames = (properties: XmlElement | undefined): readonly string[] => {
-  if (properties === undefined) return [];
-  const names: string[] = [];
-  for (const child of properties.children) {
-    if (child.kind !== 'element') continue;
-    if (child.uri !== W_NAMESPACE) continue;
-    names.push(child.localName);
-  }
-  return names;
 };

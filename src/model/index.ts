@@ -27,13 +27,11 @@ export {
   W,
   childElements,
   createWElement,
-  hasWNamespaceAttribute,
   integerFrom,
   isOn,
   isWElement,
   needsSpacePreserve,
   prefixInScope,
-  qualifiedNameOf,
   removeElement,
   removeWAttr,
   rootOf,
@@ -41,9 +39,7 @@ export {
   setWAttr,
   textOfElement,
   wAttr,
-  wChild,
   wChildren,
-  xmlSpaceOfElement,
 } from './xml.js';
 
 export {
@@ -53,7 +49,6 @@ export {
   findOrderedChildren,
   insertOrdered,
   insertionIndex,
-  isKnownChildOf,
   removeOrderedChildren,
 } from './schema-order.js';
 
@@ -67,7 +62,7 @@ export { SettingsPart } from './settings.js';
 export type { CompatibilityFlags, DocumentProtectionEdit } from './settings.js';
 
 export type { StoryKind, StoryNote, StoryOptions } from './story.js';
-export { BookmarkIndex, STORY_KIND_LOCAL_NAMES, Story, storyKindForPartName, storyKindForRootName } from './story.js';
+export { BookmarkIndex, Story, storyKindForPartName } from './story.js';
 
 export type { LoadModelOptions, ModelParts, NoteReference } from './document.js';
 export { DocumentModel, sectionBreakOf, sectionBreaksIn } from './document.js';

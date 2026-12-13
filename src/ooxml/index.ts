@@ -3,32 +3,19 @@ export * as zip from './zip/index.js';
 export * as units from '../units/index.js';
 
 export type { DocierErrorCode, DocierErrorOptions, DocierParseErrorOptions } from './errors.js';
-export { DocierError, DocierParseError, isDocierError, isDocierParseError } from './errors.js';
+export { DocierError, DocierParseError, isDocierError } from './errors.js';
 
 export {
   A_NAMESPACE,
   A_STRICT_NAMESPACE,
   ACTIVE_X_DIRECTORY,
-  C_NAMESPACE,
-  CONFORMANCE_NAMESPACE_MAP,
   CONTENT_TYPES_NAMESPACE,
   CONTENT_TYPES_PART_NAME,
-  CORE_PROPERTIES_NAMESPACE,
-  CUSTOM_PROPERTIES_NAMESPACE,
   CUSTOM_XML_DIRECTORY,
-  CUSTOM_XML_PROPERTIES_NAMESPACE,
-  DC_NAMESPACE,
-  DCMITYPE_NAMESPACE,
-  DCTERMS_NAMESPACE,
   DEFAULT_PREFIXES,
-  DGM_NAMESPACE,
-  DOCPROPS_VT_NAMESPACE,
   DOC_PROPS_DIRECTORY,
   EMBEDDINGS_DIRECTORY,
-  EXTENDED_PROPERTIES_NAMESPACE,
-  GLOSSARY_DOCUMENT_PART_NAME,
   M_NAMESPACE,
-  M_STRICT_NAMESPACE,
   MAIN_DOCUMENT_PART_NAME,
   MC_NAMESPACE,
   MEDIA_DIRECTORY,
@@ -37,9 +24,7 @@ export {
   PACKAGE_RELATIONSHIPS_PART_NAME,
   PACKAGE_ROOT_PART_NAME,
   PIC_NAMESPACE,
-  PIC_STRICT_NAMESPACE,
   PREFIX_A,
-  PREFIX_C,
   PREFIX_M,
   PREFIX_MC,
   PREFIX_O,
@@ -65,18 +50,11 @@ export {
   RELATIONSHIP_TYPE_IMAGE,
   RELATIONSHIP_TYPE_OFFICE_DOCUMENT,
   RELATIONSHIP_TYPE_TARGET_MODE_EXTERNAL,
-  RELATIONSHIP_TYPE_TARGET_MODE_INTERNAL,
   RELATIONSHIP_TYPE_THUMBNAIL,
-  R_STRICT_NAMESPACE,
   VML_NAMESPACE,
   W14_NAMESPACE,
   W15_NAMESPACE,
-  W16CEX_NAMESPACE,
-  W16CID_NAMESPACE,
-  W16DU_NAMESPACE,
   W16_NAMESPACE,
-  WNE_NAMESPACE,
-  WORD_2003_NAMESPACE,
   WPC_NAMESPACE,
   WPG_NAMESPACE,
   WPS_NAMESPACE,
@@ -85,19 +63,14 @@ export {
   W_NAMESPACE,
   W_STRICT_NAMESPACE,
   XMLNS_NAMESPACE,
-  XML_DIGITAL_SIGNATURE_NAMESPACE,
   XML_NAMESPACE,
-  XML_SIGNATURES_DIRECTORY,
   defaultPrefixFor,
   qualifiedName,
-  toStrictNamespace,
-  toStrictRelationshipType,
 } from './namespaces.js';
 
 export type { TextEncoding } from './bytes.js';
 export {
   ENCODING_ALIASES,
-  asUint8Array,
   bytesEqual,
   concatBytes,
   decodeText,
@@ -105,13 +78,11 @@ export {
   encodeText,
   encodeUtf16,
   encodeUtf8,
-  encodingLabel,
-  readUint8,
   resolveEncoding,
   tryDecodeUtf8,
 } from './bytes.js';
 
-export { SHA256_DIGEST_BYTES, SHA256_HEX_LENGTH, sha256, sha256Hex, toHex } from './sha256.js';
+export { SHA256_DIGEST_BYTES, sha256, sha256Hex, toHex } from './sha256.js';
 
 export type { DeflateBackend, DeflateFlavour, DeflateResolution } from './zip/index.js';
 export {
@@ -173,7 +144,6 @@ export {
   isAnchorTarget,
   isRelationshipsPartName,
   normalisePartName,
-  relationshipTypeLocalName,
   relationshipsPartNameFor,
   relativeTargetFor,
   resolveRelationshipTarget,
@@ -188,22 +158,15 @@ export {
   NAMING_CONVENTIONS,
   PACKAGE_PART_KINDS,
   PART_KINDS,
-  PART_ROLES_WITH_FIXED_NAME,
   STORED_EXTENSIONS,
   allocatePartName,
   contentTypeForRole,
   isEmbeddingPartName,
-  isGlossaryPartName,
   isMediaPartName,
   isSignaturePartName,
-  isStoryRole,
   isThumbnailPartName,
-  isXmlRole,
   namingConventionFor,
-  partKindForRole,
-  relationshipTypeForRole,
   roleForContentType,
-  roleForRelationshipType,
   usesStoredCompression,
 } from './part-kinds.js';
 

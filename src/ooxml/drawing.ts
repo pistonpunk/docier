@@ -1,16 +1,15 @@
+import { A_NAMESPACE, PIC_NAMESPACE, R_NAMESPACE, WPS_NAMESPACE, WP_NAMESPACE, W_NAMESPACE } from './namespaces.js';
 import type { XmlElement } from './xml/index.js';
 import { createElement, declareNamespace, setAttribute } from './xml/index.js';
 
 export const EMU_PER_PIXEL = 9525;
 
 export const DRAWING_NAMESPACES = {
-  wp: 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing',
-  a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
-  pic: 'http://schemas.openxmlformats.org/drawingml/2006/picture',
-  r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  wp: WP_NAMESPACE,
+  a: A_NAMESPACE,
+  pic: PIC_NAMESPACE,
+  r: R_NAMESPACE,
 } as const;
-
-const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 export interface DrawingPlacement {
   readonly behind: boolean;
@@ -64,7 +63,7 @@ const anchorChildrenOf = (anchor: DrawingPlacement): readonly XmlElement[] => {
 };
 
 export const buildInlineDrawing = (request: DrawingRequest): XmlElement => {
-  const drawing = namespaced('drawing', 'w', WORD_NAMESPACE);
+  const drawing = namespaced('drawing', 'w', W_NAMESPACE);
   drawing.selfClosing = false;
   for (const [prefix, uri] of Object.entries(DRAWING_NAMESPACES)) {
     declareNamespace(drawing, prefix, uri);
@@ -184,209 +183,6 @@ export const buildInlineDrawing = (request: DrawingRequest): XmlElement => {
   return drawing;
 };
 
-export const GROUP_NAMESPACE = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup';
-
-export interface GroupChildRequest {
-  readonly relationshipId: string;
-  readonly x: number;
-  readonly y: number;
-  readonly cx: number;
-  readonly cy: number;
-  readonly name: string;
-}
-
-export interface GroupDrawingRequest {
-  readonly cx: number;
-  readonly cy: number;
-  readonly docPrId: number;
-  readonly name: string;
-  readonly children: readonly GroupChildRequest[];
-  readonly anchor:
-    | {
-        readonly behind: boolean;
-        readonly relativeHeight: number;
-        readonly x: number;
-        readonly y: number;
-      }
-    | undefined;
-}
-
-const groupPictureOf = (child: GroupChildRequest): XmlElement => {
-  const pic = namespaced('pic', 'wpg', GROUP_NAMESPACE);
-  pic.selfClosing = false;
-  const nvPicPr = namespaced('nvPicPr', 'wpg', GROUP_NAMESPACE);
-  nvPicPr.selfClosing = false;
-  const cNvPr = namespaced('cNvPr', 'wpg', GROUP_NAMESPACE);
-  withAttributes(cNvPr, [
-    ['id', '0', '', ''],
-    ['name', child.name, '', ''],
-  ]);
-  const cNvPicPr = namespaced('cNvPicPr', 'wpg', GROUP_NAMESPACE);
-  nvPicPr.children.push(cNvPr, cNvPicPr);
-  cNvPr.parent = nvPicPr;
-  cNvPicPr.parent = nvPicPr;
-  const xfrm = namespaced('xfrm', 'a', DRAWING_NAMESPACES.a);
-  xfrm.selfClosing = false;
-  const off = namespaced('off', 'a', DRAWING_NAMESPACES.a);
-  withAttributes(off, [
-    ['x', String(child.x), '', ''],
-    ['y', String(child.y), '', ''],
-  ]);
-  const ext = namespaced('ext', 'a', DRAWING_NAMESPACES.a);
-  withAttributes(ext, [
-    ['cx', String(child.cx), '', ''],
-    ['cy', String(child.cy), '', ''],
-  ]);
-  xfrm.children.push(off, ext);
-  off.parent = xfrm;
-  ext.parent = xfrm;
-  const blipFill = namespaced('blipFill', 'a', DRAWING_NAMESPACES.a);
-  blipFill.selfClosing = false;
-  const blip = namespaced('blip', 'a', DRAWING_NAMESPACES.a);
-  withAttributes(blip, [['embed', child.relationshipId, 'r', DRAWING_NAMESPACES.r]]);
-  const stretch = namespaced('stretch', 'a', DRAWING_NAMESPACES.a);
-  stretch.selfClosing = false;
-  const fillRect = namespaced('fillRect', 'a', DRAWING_NAMESPACES.a);
-  stretch.children.push(fillRect);
-  fillRect.parent = stretch;
-  blipFill.children.push(blip, stretch);
-  blip.parent = blipFill;
-  stretch.parent = blipFill;
-  pic.children.push(nvPicPr, xfrm, blipFill);
-  nvPicPr.parent = pic;
-  xfrm.parent = pic;
-  blipFill.parent = pic;
-  return pic;
-};
-
-export const buildGroupDrawing = (request: GroupDrawingRequest): XmlElement => {
-  const drawing = namespaced('drawing', 'w', WORD_NAMESPACE);
-  drawing.selfClosing = false;
-  for (const [prefix, uri] of Object.entries(DRAWING_NAMESPACES)) {
-    declareNamespace(drawing, prefix, uri);
-  }
-  declareNamespace(drawing, 'wpg', GROUP_NAMESPACE);
-
-  const anchor = request.anchor;
-  const holder = namespaced(anchor === undefined ? 'inline' : 'anchor', 'wp', DRAWING_NAMESPACES.wp);
-  holder.selfClosing = false;
-  withAttributes(holder, [
-    ['distT', '0', '', ''],
-    ['distB', '0', '', ''],
-    ['distL', '0', '', ''],
-    ['distR', '0', '', ''],
-  ]);
-  if (anchor !== undefined) {
-    withAttributes(holder, [
-      ['simplePos', '0', '', ''],
-      ['relativeHeight', String(anchor.relativeHeight), '', ''],
-      ['behindDoc', anchor.behind ? '1' : '0', '', ''],
-      ['locked', '0', '', ''],
-      ['layoutInCell', '1', '', ''],
-      ['allowOverlap', '1', '', ''],
-    ]);
-    const simplePos = namespaced('simplePos', 'wp', DRAWING_NAMESPACES.wp);
-    withAttributes(simplePos, [
-      ['x', '0', '', ''],
-      ['y', '0', '', ''],
-    ]);
-    const positioned = (
-      axis: 'positionH' | 'positionV',
-      value: number,
-    ): XmlElement => {
-      const position = namespaced(axis, 'wp', DRAWING_NAMESPACES.wp);
-      withAttributes(position, [['relativeFrom', 'page', '', '']]);
-      position.selfClosing = false;
-      const offset = namespaced('posOffset', 'wp', DRAWING_NAMESPACES.wp);
-      offset.children.push({ kind: 'text', value: String(value), parent: offset });
-      position.children.push(offset);
-      offset.parent = position;
-      return position;
-    };
-    const positionH = positioned('positionH', anchor.x);
-    const positionV = positioned('positionV', anchor.y);
-    const wrap = namespaced('wrapNone', 'wp', DRAWING_NAMESPACES.wp);
-    holder.children.push(simplePos, positionH, positionV, wrap);
-    simplePos.parent = holder;
-    positionH.parent = holder;
-    positionV.parent = holder;
-    wrap.parent = holder;
-  }
-
-  const extent = namespaced('extent', 'wp', DRAWING_NAMESPACES.wp);
-  withAttributes(extent, [
-    ['cx', String(request.cx), '', ''],
-    ['cy', String(request.cy), '', ''],
-  ]);
-  const effectExtent = namespaced('effectExtent', 'wp', DRAWING_NAMESPACES.wp);
-  withAttributes(effectExtent, [
-    ['l', '0', '', ''],
-    ['t', '0', '', ''],
-    ['r', '0', '', ''],
-    ['b', '0', '', ''],
-  ]);
-  const docPr = namespaced('docPr', 'wp', DRAWING_NAMESPACES.wp);
-  withAttributes(docPr, [
-    ['id', String(request.docPrId), '', ''],
-    ['name', request.name, '', ''],
-  ]);
-
-  const graphic = namespaced('graphic', 'a', DRAWING_NAMESPACES.a);
-  graphic.selfClosing = false;
-  const graphicData = namespaced('graphicData', 'a', DRAWING_NAMESPACES.a);
-  withAttributes(graphicData, [['uri', GROUP_NAMESPACE, '', '']]);
-  graphicData.selfClosing = false;
-
-  const group = namespaced('wgp', 'wpg', GROUP_NAMESPACE);
-  group.selfClosing = false;
-  const groupProperties = namespaced('grpSpPr', 'wpg', GROUP_NAMESPACE);
-  groupProperties.selfClosing = false;
-  const groupTransform = namespaced('xfrm', 'a', DRAWING_NAMESPACES.a);
-  groupTransform.selfClosing = false;
-  const box = (localName: string, values: readonly number[]): XmlElement => {
-    const element = namespaced(localName, 'a', DRAWING_NAMESPACES.a);
-    withAttributes(element, [
-      [localName === 'ext' || localName === 'chExt' ? 'cx' : 'x', String(values[0]), '', ''],
-      [localName === 'ext' || localName === 'chExt' ? 'cy' : 'y', String(values[1]), '', ''],
-    ]);
-    return element;
-  };
-  const groupOff = box('off', [0, 0]);
-  const groupExt = box('ext', [request.cx, request.cy]);
-  const childOff = box('chOff', [0, 0]);
-  const childExt = box('chExt', [request.cx, request.cy]);
-  groupTransform.children.push(groupOff, groupExt, childOff, childExt);
-  for (const element of [groupOff, groupExt, childOff, childExt]) {
-    element.parent = groupTransform;
-  }
-  groupProperties.children.push(groupTransform);
-  groupTransform.parent = groupProperties;
-  group.children.push(groupProperties);
-  groupProperties.parent = group;
-  for (const child of request.children) {
-    const picture = groupPictureOf(child);
-    group.children.push(picture);
-    picture.parent = group;
-  }
-
-  graphicData.children.push(group);
-  group.parent = graphicData;
-  graphic.children.push(graphicData);
-  graphicData.parent = graphic;
-  holder.children.push(extent, effectExtent, docPr, graphic);
-  extent.parent = holder;
-  effectExtent.parent = holder;
-  docPr.parent = holder;
-  graphic.parent = holder;
-  drawing.children.push(holder);
-  holder.parent = drawing;
-  return drawing;
-};
-
-export const WORD_DRAWING_SHAPE =
-  'http://schemas.microsoft.com/office/word/2010/wordprocessingShape';
-
-const WPS_NAMESPACE = WORD_DRAWING_SHAPE;
 
 export interface DrawingAnchorRequest {
   readonly behind: boolean;
@@ -409,7 +205,7 @@ export interface TextBoxRequest {
 }
 
 export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
-  const drawing = namespaced('drawing', 'w', WORD_NAMESPACE);
+  const drawing = namespaced('drawing', 'w', W_NAMESPACE);
   drawing.selfClosing = false;
   for (const [prefix, uri] of Object.entries(DRAWING_NAMESPACES)) {
     declareNamespace(drawing, prefix, uri);
@@ -512,28 +308,28 @@ export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
 
   const txbx = namespaced('txbx', 'wps', WPS_NAMESPACE);
   txbx.selfClosing = false;
-  const content = namespaced('txbxContent', 'w', WORD_NAMESPACE);
+  const content = namespaced('txbxContent', 'w', W_NAMESPACE);
   content.selfClosing = false;
-  const paragraph = namespaced('p', 'w', WORD_NAMESPACE);
+  const paragraph = namespaced('p', 'w', W_NAMESPACE);
   paragraph.selfClosing = false;
-  const run = namespaced('r', 'w', WORD_NAMESPACE);
+  const run = namespaced('r', 'w', W_NAMESPACE);
   run.selfClosing = false;
-  const text = namespaced('t', 'w', WORD_NAMESPACE);
+  const text = namespaced('t', 'w', W_NAMESPACE);
   text.children.push({ kind: 'text', value: request.text, parent: text });
   run.children.push(text);
   text.parent = run;
   if (request.color !== undefined || request.sizeHalfPoints !== undefined) {
-    const runProperties = namespaced('rPr', 'w', WORD_NAMESPACE);
+    const runProperties = namespaced('rPr', 'w', W_NAMESPACE);
     runProperties.selfClosing = false;
     if (request.color !== undefined) {
-      const color = namespaced('color', 'w', WORD_NAMESPACE);
-      withAttributes(color, [['val', request.color, 'w', WORD_NAMESPACE]]);
+      const color = namespaced('color', 'w', W_NAMESPACE);
+      withAttributes(color, [['val', request.color, 'w', W_NAMESPACE]]);
       runProperties.children.push(color);
       color.parent = runProperties;
     }
     if (request.sizeHalfPoints !== undefined) {
-      const size = namespaced('sz', 'w', WORD_NAMESPACE);
-      withAttributes(size, [['val', String(request.sizeHalfPoints), 'w', WORD_NAMESPACE]]);
+      const size = namespaced('sz', 'w', W_NAMESPACE);
+      withAttributes(size, [['val', String(request.sizeHalfPoints), 'w', W_NAMESPACE]]);
       runProperties.children.push(size);
       size.parent = runProperties;
     }
@@ -541,15 +337,15 @@ export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
     runProperties.parent = run;
   }
   if (request.centred === true) {
-    const properties = namespaced('pPr', 'w', WORD_NAMESPACE);
+    const properties = namespaced('pPr', 'w', W_NAMESPACE);
     properties.selfClosing = false;
-    const spacing = namespaced('spacing', 'w', WORD_NAMESPACE);
+    const spacing = namespaced('spacing', 'w', W_NAMESPACE);
     withAttributes(spacing, [
-      ['before', '0', 'w', WORD_NAMESPACE],
-      ['after', '0', 'w', WORD_NAMESPACE],
+      ['before', '0', 'w', W_NAMESPACE],
+      ['after', '0', 'w', W_NAMESPACE],
     ]);
-    const alignment = namespaced('jc', 'w', WORD_NAMESPACE);
-    withAttributes(alignment, [['val', 'center', 'w', WORD_NAMESPACE]]);
+    const alignment = namespaced('jc', 'w', W_NAMESPACE);
+    withAttributes(alignment, [['val', 'center', 'w', W_NAMESPACE]]);
     properties.children.push(spacing, alignment);
     spacing.parent = properties;
     alignment.parent = properties;
@@ -634,7 +430,7 @@ export interface ShapeRequest {
 }
 
 export const buildShapeDrawing = (request: ShapeRequest): XmlElement => {
-  const drawing = namespaced('drawing', 'w', WORD_NAMESPACE);
+  const drawing = namespaced('drawing', 'w', W_NAMESPACE);
   drawing.selfClosing = false;
   for (const [prefix, uri] of Object.entries(DRAWING_NAMESPACES)) {
     declareNamespace(drawing, prefix, uri);

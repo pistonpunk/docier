@@ -92,15 +92,9 @@ export interface XmlDocument {
 }
 
 export const isXmlElement = (node: XmlNode): node is XmlElement => node.kind === 'element';
-export const isXmlText = (node: XmlNode): node is XmlText => node.kind === 'text';
-export const isXmlCData = (node: XmlNode): node is XmlCData => node.kind === 'cdata';
-export const isXmlComment = (node: XmlNode): node is XmlComment => node.kind === 'comment';
 
 export const isXmlCharacterData = (node: XmlNode): node is XmlText | XmlCData =>
   node.kind === 'text' || node.kind === 'cdata';
-
-export const isNamespaceDeclaration = (attribute: XmlAttribute): boolean =>
-  attribute.uri === XMLNS_NAMESPACE;
 
 export const namespaceDeclarationPrefix = (attribute: XmlAttribute): string | undefined => {
   if (attribute.uri !== XMLNS_NAMESPACE) return undefined;
@@ -109,9 +103,6 @@ export const namespaceDeclarationPrefix = (attribute: XmlAttribute): string | un
 
 export const elementName = (element: XmlElement): string =>
   qualifiedName(element.prefix, element.localName);
-
-export const attributeName = (attribute: XmlAttribute): string =>
-  qualifiedName(attribute.prefix, attribute.localName);
 
 export const createElement = (localName: string, prefix = '', uri = ''): XmlElement => ({
   kind: 'element',
@@ -126,21 +117,6 @@ export const createElement = (localName: string, prefix = '', uri = ''): XmlElem
 });
 
 export const createText = (value: string): XmlText => ({ kind: 'text', value, parent: undefined });
-
-export const createCData = (value: string): XmlCData => ({ kind: 'cdata', value, parent: undefined });
-
-export const createComment = (value: string): XmlComment => ({
-  kind: 'comment',
-  value,
-  parent: undefined,
-});
-
-export const createProcessingInstruction = (target: string, data = ''): XmlProcessingInstruction => ({
-  kind: 'processingInstruction',
-  target,
-  data,
-  parent: undefined,
-});
 
 export const createAttribute = (
   localName: string,
@@ -174,16 +150,6 @@ export const hasXmlErrors = (document: XmlDocument): boolean =>
 export const childElements = (element: XmlElement): readonly XmlElement[] =>
   element.children.filter(isXmlElement);
 
-export const findChild = (
-  element: XmlElement,
-  namespace: string,
-  localName: string,
-): XmlElement | undefined =>
-  element.children.find(
-    (child): child is XmlElement =>
-      child.kind === 'element' && child.localName === localName && child.uri === namespace,
-  );
-
 export const findChildren = (
   element: XmlElement,
   namespace: string,
@@ -208,11 +174,6 @@ export const getAttributeValue = (
   namespace: string,
   localName: string,
 ): string | undefined => getAttribute(element, namespace, localName)?.value;
-
-export const findAttributeByName = (
-  element: XmlElement,
-  name: string,
-): XmlAttribute | undefined => element.attributes.find((attribute) => attributeName(attribute) === name);
 
 export const setAttribute = (
   element: XmlElement,

@@ -1,5 +1,4 @@
 import type { DocPos, DocRange } from '../layout/index.js';
-import { docPos } from '../layout/index.js';
 import type { SelectionSnapshot, TextAffinity } from '../api/types.js';
 import type { PositionIndex } from './positions.js';
 import { rangeOf } from './positions.js';
@@ -28,14 +27,6 @@ const clamp = (index: PositionIndex, pos: DocPos): DocPos => index.clamp(pos);
 
 const sameRange = (first: SelectionRange, second: SelectionRange): boolean =>
   (first.anchor as number) === (second.anchor as number) && (first.focus as number) === (second.focus as number);
-
-const dedupe = (ranges: readonly SelectionRange[]): readonly SelectionRange[] => {
-  const out: SelectionRange[] = [];
-  for (const range of ranges) {
-    if (!out.some((candidate) => sameRange(candidate, range))) out.push(range);
-  }
-  return out;
-};
 
 export const caretSelection = (
   pos: DocPos,
@@ -74,9 +65,6 @@ export const endOf = (selection: EditSelection): DocPos =>
 export const isReversed = (selection: EditSelection): boolean => isBefore(selection.focus, selection.anchor);
 
 export const rangeAsDocRange = (selection: EditSelection): DocRange => rangeOf(selection.anchor, selection.focus);
-
-export const selectionLength = (selection: EditSelection): number =>
-  (endOf(selection) as number) - (startOf(selection) as number);
 
 export const collapseSelection = (
   selection: EditSelection,
@@ -124,49 +112,11 @@ export const extendTo = (
 ): EditSelection =>
   selectionOf(selection.anchor, clamp(index, pos), affinity, page ?? selection.page);
 
-export const selectRange = (index: PositionIndex, range: DocRange): EditSelection =>
-  selectionOf(clamp(index, range.start), clamp(index, range.end), 'downstream');
-
 export const selectAll = (index: PositionIndex, pos?: DocPos): EditSelection => {
   const story = pos === undefined ? undefined : index.storyAt(pos);
   if (story === undefined) return selectionOf(index.documentStart, index.documentEnd, 'downstream');
   return selectionOf(story.start, story.end, 'downstream');
 };
-
-export const clearSelection = (index: PositionIndex): EditSelection => caretSelection(index.documentStart, 'downstream');
-
-export const selectionSpan = (selection: EditSelection): DocRange => rangeOf(startOf(selection), endOf(selection));
-
-export const withRanges = (
-  primary: EditSelection,
-  ranges: readonly SelectionRange[],
-): EditSelection => ({
-  anchor: primary.anchor,
-  focus: primary.focus,
-  affinity: primary.affinity,
-  ranges: dedupe([{ anchor: primary.anchor, focus: primary.focus }, ...ranges]),
-  page: primary.page,
-});
-
-export const primaryRange = (selection: EditSelection): SelectionRange => ({
-  anchor: selection.anchor,
-  focus: selection.focus,
-});
-
-export const orderedRanges = (selection: EditSelection): readonly DocRange[] =>
-  selection.ranges
-    .map((range) => rangeOf(range.anchor, range.focus))
-    .sort((first, second) => first.start - second.start);
-
-export const spansRanges = (selection: EditSelection): DocRange | undefined => {
-  const ordered = orderedRanges(selection);
-  const first = ordered[0];
-  const last = ordered[ordered.length - 1];
-  if (first === undefined || last === undefined) return undefined;
-  return { start: first.start, end: last.end };
-};
-
-export const isMultiRange = (selection: EditSelection): boolean => selection.ranges.length > 1;
 
 export const snapshotOf = (selection: EditSelection): SelectionSnapshot => ({
   anchor: selection.anchor,
@@ -175,23 +125,6 @@ export const snapshotOf = (selection: EditSelection): SelectionSnapshot => ({
   affinity: selection.affinity,
   ranges: selection.ranges.map((range) => ({ anchor: range.anchor, focus: range.focus })),
   page: selection.page,
-});
-
-export const selectionFromSnapshot = (
-  snapshot: SelectionSnapshot,
-  index: PositionIndex,
-): EditSelection => ({
-  anchor: clamp(index, snapshot.anchor),
-  focus: clamp(index, snapshot.focus),
-  affinity: snapshot.affinity,
-  ranges:
-    snapshot.ranges.length === 0
-      ? [{ anchor: snapshot.anchor, focus: snapshot.focus }]
-      : snapshot.ranges.map((range) => ({
-          anchor: clamp(index, range.anchor),
-          focus: clamp(index, range.focus),
-        })),
-  page: snapshot.page,
 });
 
 export const selectionEquals = (first: EditSelection, second: EditSelection): boolean =>
@@ -204,9 +137,6 @@ export const selectionEquals = (first: EditSelection, second: EditSelection): bo
     const other = second.ranges[at];
     return other !== undefined && sameRange(range, other);
   });
-
-export const affinityOfDirection = (direction: 'left' | 'right'): TextAffinity =>
-  direction === 'left' ? 'upstream' : 'downstream';
 
 export const stepCluster = (text: string, offset: number, delta: number): number => {
   if (delta > 0) {
@@ -228,5 +158,3 @@ export const stepCluster = (text: string, offset: number, delta: number): number
 const MAX_CLUSTER = 32;
 
 const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
-
-export const posAt = (spanStart: DocPos, offset: number): DocPos => docPos((spanStart as number) + offset);

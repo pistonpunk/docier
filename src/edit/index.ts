@@ -33,8 +33,6 @@ export type { PictureState } from './picture/target.js';
 export { pictureStateOf } from './picture/target.js';
 export type { PictureAlign, PictureWrap } from './picture/drawing.js';
 export { objectSelectionOf } from './objects.js';
-export type { RevisionDecision, RevisionSite } from './revisions.js';
-export { resolveAllRevisions, resolveRevision, revisionAt, revisionKindOf } from './revisions.js';
 export type { AreaHost, AreaSpec } from './areas/support.js';
 export { areaCommands, installAreaCommands } from './areas/index.js';
 export {

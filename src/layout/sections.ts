@@ -136,7 +136,7 @@ export const pageVariantOf = (
 const DEFAULT_COLUMN_SPACE = 720;
 const DEFAULT_LINE_NUMBER_DISTANCE = 360;
 
-const rectOf = (x: Mp, y: Mp, width: Mp, height: Mp): Rect => ({ x, y, width, height });
+export const rectOf = (x: Mp, y: Mp, width: Mp, height: Mp): Rect => ({ x, y, width, height });
 
 const geometryOf = (properties: SectionProperties | undefined): { page: Rect; contentBox: Rect } => {
   const size = properties?.pageSize;

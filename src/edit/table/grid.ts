@@ -1,3 +1,4 @@
+import { cloneElement } from '../../ooxml/xml/tree.js';
 import type { ModelContext } from '../../model/context.js';
 import {
   Table,
@@ -11,7 +12,6 @@ import {
   setWAttr,
 } from '../../model/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
-import { cloneNode } from '../../ooxml/xml/index.js';
 import { twip } from '../../units/index.js';
 
 export interface GridCell {
@@ -98,12 +98,10 @@ const DROPPED_CELL_PROPERTIES: ReadonlySet<string> = new Set([
   'cnfStyle',
 ]);
 
-const copyOf = (element: XmlElement): XmlElement => cloneNode(element) as XmlElement;
-
 const keptProperties = (cell: XmlElement): XmlElement | undefined => {
   const source = findOrderedChild(cell, 'tcPr');
   if (source === undefined) return undefined;
-  const copy = copyOf(source);
+  const copy = cloneElement(source);
   copy.children = copy.children.filter(
     (child) => child.kind !== 'element' || !DROPPED_CELL_PROPERTIES.has(child.localName),
   );
@@ -115,7 +113,7 @@ const paragraphLike = (owner: XmlElement, cell: XmlElement | undefined): XmlElem
   const source = cell === undefined ? undefined : findParagraph(cell);
   const properties = source === undefined ? undefined : findOrderedChild(source, 'pPr');
   if (properties === undefined) return paragraph;
-  const copy = copyOf(properties);
+  const copy = cloneElement(properties);
   copy.children = copy.children.filter(
     (child) =>
       child.kind !== 'element' || (child.localName !== 'numPr' && child.localName !== 'sectPr'),
@@ -152,7 +150,7 @@ export const rowLike = (owner: XmlElement, source: XmlElement | undefined): XmlE
   row.selfClosing = false;
   const properties = source === undefined ? undefined : findOrderedChild(source, 'trPr');
   if (properties === undefined) return row;
-  const copy = copyOf(properties);
+  const copy = cloneElement(properties);
   const dropped = new Set(['tblHeader', 'gridBefore', 'gridAfter', 'wBefore', 'wAfter', 'ins', 'del']);
   copy.children = copy.children.filter(
     (child) => child.kind !== 'element' || !dropped.has(child.localName),
@@ -185,7 +183,7 @@ const mirrorProperties = (from: XmlElement, to: XmlElement): void => {
       (child) => child.kind !== 'element' || child.localName !== name,
     );
     const own = source === undefined ? undefined : findOrderedChild(source, name);
-    if (own !== undefined) insertOrdered(target, copyOf(own));
+    if (own !== undefined) insertOrdered(target, cloneElement(own));
   }
 };
 

@@ -440,15 +440,6 @@ export class ResolvedProperties {
   }
 }
 
-export const resolvedPropertiesOf = (
-  container: XmlElement | undefined,
-  origin: CascadeOrigin,
-): ResolvedProperties => {
-  const resolved = new ResolvedProperties();
-  resolved.applyContainer(container, origin);
-  return resolved;
-};
-
 export class ResolvedTableProperties {
   private readonly layers: readonly (XmlElement | undefined)[];
   readonly properties: ResolvedProperties;

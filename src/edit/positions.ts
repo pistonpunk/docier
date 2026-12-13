@@ -1,3 +1,4 @@
+import { memo } from '../layout/indices.js';
 import type {
   BlockFragment,
   CellRef,
@@ -130,14 +131,6 @@ interface PlacedStory {
   readonly shift: number;
   readonly instances: readonly StoryInstance[];
 }
-
-const memo = <T>(build: () => T): (() => T) => {
-  let built: { readonly value: T } | undefined;
-  return () => {
-    built ??= { value: build() };
-    return built.value;
-  };
-};
 
 const lastAtOrBefore = <T>(items: readonly T[], pos: number, startOf: (item: T) => number): number => {
   let low = 0;

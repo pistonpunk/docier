@@ -49,9 +49,6 @@ export const commentIdOf = (id: string | undefined): number | undefined => {
   return Number.isFinite(value) ? value : undefined;
 };
 
-export const annotationIsEmpty = (annotation: RunAnnotation): boolean =>
-  annotation.link === undefined && annotation.commentIds.length === 0;
-
 export const annotateRuns = (
   children: readonly AnnotatableChild[],
 ): ReadonlyMap<RunView, RunAnnotation> => {

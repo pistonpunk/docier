@@ -1,3 +1,4 @@
+import { blocksById, blocksOfPage } from '../paint/page-blocks.js';
 import type {
   AtomPlacement,
   BlockFragment,
@@ -60,12 +61,6 @@ interface Matrix {
   readonly e: number;
   readonly f: number;
 }
-
-const blocksById = (page: PageFragment): ReadonlyMap<number, BlockFragment> => {
-  const map = new Map<number, BlockFragment>();
-  for (const block of page.blocks) map.set(block.id, block);
-  return map;
-};
 
 const imageBox = (
   object: ObjectPlacement,
@@ -511,15 +506,6 @@ export const paintPage = (page: PageFragment, context: PagePaintContext): void =
   paintLineNumbers(page, frame, context);
   paintFloats(page, context, false);
 };
-
-export const blocksOfPage = (page: PageFragment): readonly BlockFragment[] => {
-  const out: BlockFragment[] = [...page.blocks];
-  if (page.header !== undefined) out.push(...page.header.blocks);
-  if (page.footer !== undefined) out.push(...page.footer.blocks);
-  if (page.footnotes !== undefined) out.push(...page.footnotes.blocks);
-  return out;
-};
-
 
 export const drawableTokens = (result: LayoutResult): readonly string[] => {
   const ids: string[] = [];

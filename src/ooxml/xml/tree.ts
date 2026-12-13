@@ -67,3 +67,5 @@ export const cloneNode = (node: XmlNode): XmlNode => {
     parent: undefined,
   };
 };
+
+export const cloneElement = (element: XmlElement): XmlElement => cloneNode(element) as XmlElement;

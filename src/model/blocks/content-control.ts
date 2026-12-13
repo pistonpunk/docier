@@ -35,8 +35,6 @@ export const CONTENT_CONTROL_TYPE_ELEMENTS: readonly string[] = [
   'entityPicker',
 ];
 
-export const MAX_CONTENT_CONTROL_TAG_LENGTH = 64;
-
 export interface DataBinding {
   readonly xpath: string | undefined;
   readonly storeItemId: string | undefined;

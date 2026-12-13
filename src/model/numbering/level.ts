@@ -144,14 +144,6 @@ export class NumberingLevel extends ModelNode {
 
 }
 
-export type NumberingLevelOrigin = 'override' | 'overrideLevel' | 'abstract';
-
-export interface ResolvedNumberingLevel {
-  readonly level: NumberingLevel;
-  readonly origin: NumberingLevelOrigin;
-  readonly startOverride: number | undefined;
-}
-
 export interface LevelTextSegment {
   readonly literal: boolean;
   readonly value: string;

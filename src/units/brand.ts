@@ -25,10 +25,6 @@ export const pt = (value: number): Point => value as Point;
 export const halfPoint = (value: number): HalfPoint => value as HalfPoint;
 export const eighthPoint = (value: number): EighthPoint => value as EighthPoint;
 export const percentFiftieth = (value: number): PercentFiftieth => value as PercentFiftieth;
-
-export const addMp = (a: Mp, b: Mp): Mp => (a + b) as Mp;
-export const subMp = (a: Mp, b: Mp): Mp => (a - b) as Mp;
-export const negateMp = (value: Mp): Mp => -value as Mp;
 export const minMp = (a: Mp, b: Mp): Mp => (a < b ? a : b);
 export const maxMp = (a: Mp, b: Mp): Mp => (a > b ? a : b);
 
@@ -39,5 +35,3 @@ export const roundHalfEven = (value: number): number => {
   if (remainder < 0.5) return floor;
   return floor % 2 === 0 ? floor : floor + 1;
 };
-
-export const scaleMp = (value: Mp, factor: number): Mp => mp(roundHalfEven(value * factor));

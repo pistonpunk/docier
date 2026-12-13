@@ -1,9 +1,10 @@
-import type { BorderEdge, BorderLineStyle, BorderSet, Rect, Shading } from '../layout/index.js';
+import type { BorderEdge, BorderSet, Rect, Shading } from '../layout/index.js';
 import {
   BORDER_SIDES,
   axisOf,
   dashPatternOf,
   edgeBandOf,
+  isPatternedStyle,
   lineCountOf,
   subBandOf,
 } from '../render/decoration.js';
@@ -12,19 +13,6 @@ import type { ContentStream } from './content.js';
 import type { PdfFrame } from './geometry.js';
 import { pdfLength, pdfRect } from './geometry.js';
 import { borderRgb, shadingRgb } from './color.js';
-
-const PATTERNED: ReadonlySet<BorderLineStyle> = new Set<BorderLineStyle>([
-  'dashed',
-  'dashSmallGap',
-  'dotDash',
-  'dotDotDash',
-  'dashDotStroked',
-  'dotted',
-  'wave',
-  'doubleWave',
-]);
-
-export const isPatternedStyle = (style: BorderLineStyle): boolean => PATTERNED.has(style);
 
 export const paintShading = (
   stream: ContentStream,

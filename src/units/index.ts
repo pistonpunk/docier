@@ -10,33 +10,24 @@ export type {
 } from './brand.js';
 
 export {
-  addMp,
   eighthPoint,
   emu,
   halfPoint,
   maxMp,
   minMp,
   mp,
-  negateMp,
   percentFiftieth,
   pt,
   roundHalfEven,
-  scaleMp,
-  subMp,
   twip,
 } from './brand.js';
 
 export {
   CSS_PX_PER_INCH,
-  EIGHTH_POINTS_PER_POINT,
   EMU_PER_INCH,
-  EMU_PER_POINT,
   EMU_PER_TWIP,
   EMU_TO_MP_DEN,
   EMU_TO_MP_NUM,
-  HALF_POINTS_PER_POINT,
-  MAX_MP,
-  MIN_MP,
   MP_PER_EIGHTH_POINT,
   MP_PER_HALF_POINT,
   MP_PER_POINT,
@@ -48,38 +39,16 @@ export {
 } from './constants.js';
 
 export {
-  EMU_TO_MP_EXACT_LIMIT,
-  MP_TO_EMU_EXACT_LIMIT,
   eighthPointToMp,
   emuToMp,
-  emuToPoint,
   emuToTwip,
   halfPointToMp,
-  halfPointToPoint,
-  inchToTwip,
-  isExactEmuToMp,
-  isExactEmuToPoint,
-  isExactEmuToTwip,
-  isExactMpToEighthPoint,
-  isExactMpToEmu,
-  isExactMpToHalfPoint,
-  isExactMpToPoint,
-  isExactMpToTwip,
-  mpToEighthPoint,
-  mpToEmu,
-  mpToHalfPoint,
   mpToPoint,
   mpToTwip,
   percentFiftiethToRatio,
-  pointToEmu,
-  pointToHalfPoint,
   pointToMp,
-  pointToTwip,
-  ratioToPercentFiftieth,
   twipToEmu,
-  twipToInch,
   twipToMp,
-  twipToPoint,
 } from './convert.js';
 
 export { CSS_PX_PER_POINT, fromCssPx, toCssPx, toPt } from './css.js';

@@ -1,3 +1,5 @@
+import { blocksOfPage } from '../paint/page-blocks.js';
+import { concatBytes } from '../ooxml/bytes.js';
 import type { LayoutResult } from '../layout/index.js';
 import { RESULT_GAPS } from '../render/divergence.js';
 import { sha256, toHex } from '../ooxml/sha256.js';
@@ -10,7 +12,7 @@ import { PdfArray, PdfDict, PdfName, PdfString, PdfWriter, pdfDict, pdfLiteral, 
 import type { PdfRef } from './objects.js';
 import { ContentStream } from './content.js';
 import { pdfPageRect } from './geometry.js';
-import { blocksOfPage, drawableTokens, paintPage } from './page.js';
+import { drawableTokens, paintPage } from './page.js';
 import { selectedPages } from './selection.js';
 import { FontRegistry } from './fonts/registry.js';
 import { ImageRegistry } from './images/registry.js';
@@ -18,7 +20,7 @@ import { missingImageLabel } from '../render/inline-object.js';
 import { buildXmp } from './xmp.js';
 import { iccStream, outputIntent } from './pdfa.js';
 import { infoDict, resolveMetadata } from './metadata.js';
-import { asciiBytes, concatBytes } from './bytes.js';
+import { asciiBytes } from './bytes.js';
 import type { BlockFragment } from '../layout/index.js';
 
 const DOCUMENT_ID_BYTES = 16;

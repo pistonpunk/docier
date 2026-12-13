@@ -1,3 +1,4 @@
+import { A_NAMESPACE } from '../../ooxml/namespaces.js';
 import type { CommandDefinition, LocalizedString } from '../../api/types.js';
 import type { ThemeColours, ThemePart } from '../../model/index.js';
 import { THEME_COLOUR_KEYS, ensureOrderedChild, setWAttr } from '../../model/index.js';
@@ -14,8 +15,6 @@ import { DOCUMENT_INVALIDATION, areaCommand } from './support.js';
 import type { AreaHost, AreaSpec } from './support.js';
 
 const THEME_PART_NAME = 'word/theme/theme1.xml';
-
-const A_NAMESPACE = 'http://schemas.openxmlformats.org/drawingml/2006/main';
 
 const DEFAULT_THEME_COLOURS: Readonly<Record<string, string>> = {
   dk1: '000000',
@@ -113,21 +112,6 @@ export interface ThemeColourArgs {
 export interface ThemeSpacingArgs {
   readonly preset?: string;
 }
-
-export interface ThemeFontPair {
-  readonly id: string;
-  readonly major: string;
-  readonly minor: string;
-}
-
-export const THEME_FONT_PAIRS: readonly ThemeFontPair[] = [
-  { id: 'office', major: 'Calibri Light', minor: 'Calibri' },
-  { id: 'georgia', major: 'Georgia', minor: 'Calibri' },
-  { id: 'arial', major: 'Arial', minor: 'Arial' },
-  { id: 'times', major: 'Times New Roman', minor: 'Times New Roman' },
-  { id: 'trebuchet', major: 'Trebuchet MS', minor: 'Trebuchet MS' },
-  { id: 'verdana', major: 'Verdana', minor: 'Verdana' },
-];
 
 export interface ThemePalette {
   readonly id: string;

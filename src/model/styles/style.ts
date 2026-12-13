@@ -28,62 +28,6 @@ export type StyleCondition =
   | 'swCell'
   | 'wholeTable';
 
-export const STYLE_CONDITIONS: readonly StyleCondition[] = [
-  'wholeTable',
-  'firstRow',
-  'lastRow',
-  'firstCol',
-  'lastCol',
-  'band1Vert',
-  'band2Vert',
-  'band1Horz',
-  'band2Horz',
-  'neCell',
-  'nwCell',
-  'seCell',
-  'swCell',
-];
-
-export const isStyleCondition = (value: string): value is StyleCondition =>
-  (STYLE_CONDITIONS as readonly string[]).includes(value);
-
-export const BUILT_IN_STYLE_IDS: readonly string[] = [
-  'Normal',
-  'Heading1',
-  'Heading2',
-  'Heading3',
-  'Heading4',
-  'Heading5',
-  'Heading6',
-  'Heading7',
-  'Heading8',
-  'Heading9',
-  'Title',
-  'Subtitle',
-  'Quote',
-  'IntenseQuote',
-  'ListParagraph',
-  'FootnoteText',
-  'EndnoteText',
-  'FootnoteReference',
-  'EndnoteReference',
-  'CommentText',
-  'CommentReference',
-  'Caption',
-  'Header',
-  'Footer',
-  'Hyperlink',
-  'FollowedHyperlink',
-  'DefaultParagraphFont',
-  'TableNormal',
-  'NoList',
-  'BalloonText',
-  'PlaceholderText',
-  'MacroText',
-  'Strong',
-  'Emphasis',
-];
-
 const BUILT_IN_NAME_ALIASES: Record<string, string> = {
   normal: 'Normal',
   title: 'Title',
@@ -103,30 +47,6 @@ for (let level = 1; level <= 9; level += 1) {
   BUILT_IN_NAME_ALIASES[`heading ${level}`] = `Heading${level}`;
   BUILT_IN_NAME_ALIASES[`heading${level}`] = `Heading${level}`;
 }
-
-const STYLE_ID_PATTERN = /^[^ ,./\\:;\[\]{}()#%&*+<=>?@^|~"']+$/;
-
-export const isValidStyleId = (styleId: string): boolean =>
-  styleId.length > 0 && STYLE_ID_PATTERN.test(styleId);
-
-export const builtInStyleIdForName = (name: string): string | undefined =>
-  BUILT_IN_NAME_ALIASES[name.trim().toLowerCase()];
-
-export const slugifyStyleId = (name: string): string => {
-  const parts = name
-    .normalize('NFC')
-    .replace(/[^0-9A-Za-zÀ-ɏЀ-ӿ_]+/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter((part) => part.length > 0);
-  const first = parts[0];
-  if (first === undefined) return 'Style';
-  const tail = parts
-    .slice(1)
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join('');
-  return `${first}${tail}`;
-};
 
 export class Style extends ModelNode {
   private val(localName: string): string | undefined {

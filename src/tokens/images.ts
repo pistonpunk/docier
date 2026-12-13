@@ -27,14 +27,6 @@ export interface ImageDimensions {
 export const extensionOfMime = (mimeType: string): string | undefined =>
   ALLOWED_IMAGE_MIME[mimeType.toLowerCase()];
 
-export const mimeOfExtension = (extension: string): string | undefined => {
-  const needle = extension.toLowerCase();
-  for (const [mime, ext] of Object.entries(ALLOWED_IMAGE_MIME)) {
-    if (ext === needle) return mime;
-  }
-  return undefined;
-};
-
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 const base64ToBytes = (input: string): Uint8Array | undefined => {

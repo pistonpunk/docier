@@ -1,4 +1,3 @@
-import { DocierError } from './errors.js';
 
 export type TextEncoding = 'UTF-8' | 'UTF-16LE' | 'UTF-16BE';
 
@@ -22,12 +21,6 @@ export const ENCODING_ALIASES: Readonly<Record<string, TextEncoding>> = {
 
 export const resolveEncoding = (label: string): TextEncoding | undefined =>
   ENCODING_ALIASES[label.trim().toLowerCase()];
-
-export const encodingLabel = (encoding: TextEncoding, hadBom: boolean): string => {
-  if (encoding === 'UTF-8') return 'UTF-8';
-  if (encoding === 'UTF-16LE') return hadBom ? 'UTF-16' : 'UTF-16LE';
-  return 'UTF-16BE';
-};
 
 export const encodeUtf8 = (text: string): Uint8Array => utf8Encoder.encode(text);
 
@@ -85,15 +78,4 @@ export const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
     if (a[i] !== b[i]) return false;
   }
   return true;
-};
-
-export const asUint8Array = (source: ArrayBuffer | Uint8Array): Uint8Array =>
-  source instanceof Uint8Array ? source : new Uint8Array(source);
-
-export const readUint8 = (bytes: Uint8Array, offset: number): number => {
-  const value = bytes[offset];
-  if (value === undefined) {
-    throw new DocierError('Read past the end of the buffer', { code: 'ZIP_MALFORMED' });
-  }
-  return value;
 };

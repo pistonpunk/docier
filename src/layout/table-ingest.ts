@@ -130,10 +130,7 @@ export interface IngestState {
   context: string;
 }
 
-const horizontalAnchorOf = (raw: string | undefined): 'page' | 'margin' =>
-  raw === 'page' ? 'page' : 'margin';
-
-const verticalAnchorOf = (raw: string | undefined): 'page' | 'margin' =>
+const anchorOf = (raw: string | undefined): 'page' | 'margin' =>
   raw === 'page' ? 'page' : 'margin';
 
 const floatingPositionOf = (properties: TableProperties): TablePosition | undefined => {
@@ -145,8 +142,8 @@ const floatingPositionOf = (properties: TableProperties): TablePosition | undefi
   return {
     x: offsetX === undefined ? mp(0) : twipToMp(offsetX),
     y: offsetY === undefined ? mp(0) : twipToMp(offsetY),
-    horizontal: horizontalAnchorOf(properties.floatingAnchorX),
-    vertical: verticalAnchorOf(properties.floatingAnchorY),
+    horizontal: anchorOf(properties.floatingAnchorX),
+    vertical: anchorOf(properties.floatingAnchorY),
     leftFromText:
       properties.floatingLeftFromText === undefined
         ? undefined

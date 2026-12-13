@@ -39,10 +39,6 @@ export const pdfRect = (frame: PdfFrame, rect: Rect): PdfRect => ({
   height: pdfLength(rect.height),
 });
 
-export const rectRight = (rect: PdfRect): number => rect.x + rect.width;
-
-export const rectBottom = (rect: PdfRect): number => rect.y + rect.height;
-
 export const pdfPageRect = (page: PageFragment): PdfRect => ({
   x: 0,
   y: 0,

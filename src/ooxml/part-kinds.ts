@@ -3,10 +3,8 @@ import {
   CUSTOM_XML_DIRECTORY,
   DOC_PROPS_DIRECTORY,
   EMBEDDINGS_DIRECTORY,
-  GLOSSARY_DOCUMENT_PART_NAME,
   MEDIA_DIRECTORY,
   PRINTER_SETTINGS_DIRECTORY,
-  RELATIONSHIP_TYPES,
 } from './namespaces.js';
 import {
   CONTENT_TYPE_ACTIVE_X,
@@ -88,8 +86,6 @@ export interface PartKind {
   readonly story: boolean;
   readonly xml: boolean;
 }
-
-const PACKAGE_RELATIONSHIPS_NAMESPACE_TYPE = 'http://schemas.openxmlformats.org/package/2006/relationships';
 
 export const PART_KINDS: readonly PartKind[] = [
   {
@@ -449,16 +445,6 @@ const ALL_KINDS: readonly PartKind[] = [...PACKAGE_PART_KINDS, ...PART_KINDS];
 
 const KIND_BY_ROLE = new Map<string, PartKind>(ALL_KINDS.map((kind) => [kind.role, kind]));
 
-const ROLE_BY_RELATIONSHIP_TYPE = (() => {
-  const map = new Map<string, PartRole>();
-  for (const kind of ALL_KINDS) {
-    for (const localName of kind.relationshipTypes) {
-      if (!map.has(localName)) map.set(localName, kind.role);
-    }
-  }
-  return map;
-})();
-
 const ROLE_BY_CONTENT_TYPE = (() => {
   const map = new Map<string, PartRole>();
   for (const kind of ALL_KINDS) {
@@ -470,30 +456,10 @@ const ROLE_BY_CONTENT_TYPE = (() => {
   return map;
 })();
 
-export const partKindForRole = (role: string): PartKind | undefined => KIND_BY_ROLE.get(role);
-
-export const isStoryRole = (role: string): boolean => KIND_BY_ROLE.get(role)?.story ?? false;
-
-export const isXmlRole = (role: string): boolean => KIND_BY_ROLE.get(role)?.xml ?? false;
-
-export const roleForRelationshipType = (type: string): PartRole => {
-  const local = type.startsWith(PACKAGE_RELATIONSHIPS_NAMESPACE_TYPE)
-    ? type.slice(PACKAGE_RELATIONSHIPS_NAMESPACE_TYPE.length + 1)
-    : type.slice(type.lastIndexOf('/') + 1);
-  return ROLE_BY_RELATIONSHIP_TYPE.get(local) ?? 'unknown';
-};
-
 export const roleForContentType = (contentType: string): PartRole => {
   const known = ROLE_BY_CONTENT_TYPE.get(contentType);
   if (known !== undefined && known !== 'unknown') return known;
   return 'unknown';
-};
-
-export const relationshipTypeForRole = (role: string): string | undefined => {
-  const kind = KIND_BY_ROLE.get(role);
-  const localName = kind?.relationshipTypes[0];
-  if (localName === undefined) return undefined;
-  return RELATIONSHIP_TYPES[localName] ?? undefined;
 };
 
 export const contentTypeForRole = (role: string): string | undefined =>
@@ -661,14 +627,8 @@ export const isMediaPartName = (partName: string): boolean =>
 export const isEmbeddingPartName = (partName: string): boolean =>
   partName.startsWith(`${EMBEDDINGS_DIRECTORY}/`) || partName.startsWith('embeddings/');
 
-export const isGlossaryPartName = (partName: string): boolean => partName === GLOSSARY_DOCUMENT_PART_NAME;
-
 export const isThumbnailPartName = (partName: string): boolean =>
   partName.startsWith(`${DOC_PROPS_DIRECTORY}/thumbnail.`);
 
 export const isSignaturePartName = (partName: string): boolean =>
   partName.startsWith('_xmlsignatures/');
-
-export const PART_ROLES_WITH_FIXED_NAME: readonly PartRole[] = NAMING_CONVENTIONS.filter(
-  (convention) => !convention.numbered,
-).map((convention) => convention.role);

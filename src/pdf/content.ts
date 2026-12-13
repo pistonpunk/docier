@@ -1,5 +1,4 @@
 import type { PdfRect } from './geometry.js';
-import { rectBottom, rectRight } from './geometry.js';
 
 const DECIMAL_PLACES = 4;
 
@@ -17,7 +16,6 @@ export const formatNumber = (value: number): string => {
   const trimmed = text.includes('.') ? text.replace(/0+$/, '').replace(/\.$/, '') : text;
   return trimmed === '-0' ? '0' : trimmed;
 };
-
 
 export class ContentStream {
   private readonly parts: string[] = [];
@@ -161,27 +159,9 @@ export class ContentStream {
   }
 }
 
-export const rectFromCoords = (
-  left: number,
-  top: number,
-  right: number,
-  bottom: number,
-): PdfRect => ({
-  x: left,
-  y: top,
-  width: Math.max(0, right - left),
-  height: Math.max(0, bottom - top),
-});
-
 export const insetted = (rect: PdfRect, amount: number): PdfRect => ({
   x: rect.x + amount,
   y: rect.y + amount,
   width: Math.max(0, rect.width - amount * 2),
   height: Math.max(0, rect.height - amount * 2),
 });
-
-export const unionRect = (a: PdfRect, b: PdfRect): PdfRect => {
-  const left = Math.min(a.x, b.x);
-  const top = Math.min(a.y, b.y);
-  return rectFromCoords(left, top, Math.max(rectRight(a), rectRight(b)), Math.max(rectBottom(a), rectBottom(b)));
-};

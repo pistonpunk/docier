@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { EditorHandle } from '../../src/api/editor.js';
 import { memberText } from '../model/support.js';
 import { bodyOf, disposeEditors, editorOf, paragraphText } from './support.js';
-import { buildTextBoxDrawing, WORD_DRAWING_SHAPE } from '../../src/ooxml/drawing.js';
+import { buildTextBoxDrawing } from '../../src/ooxml/drawing.js';
+import { WPS_NAMESPACE } from '../../src/ooxml/namespaces.js';
 import { serializeXmlNode } from '../../src/ooxml/xml/index.js';
 
 afterEach(disposeEditors);
@@ -31,7 +32,7 @@ describe('a text box is a drawing with a text body', () => {
     expect(xml).toContain('<w:t>hello</w:t>');
     expect(xml).toContain('txBox="1"');
     expect(xml).toContain('<wps:bodyPr');
-    expect(xml).toContain(`uri="${WORD_DRAWING_SHAPE}"`);
+    expect(xml).toContain(`uri="${WPS_NAMESPACE}"`);
   });
 
   it('carries the size it was asked for on both the extent and the shape', () => {

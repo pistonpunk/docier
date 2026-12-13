@@ -35,11 +35,6 @@ export interface RegisteredDocumentRenderer extends RegisteredRenderer {
   readonly render: DocumentRenderer;
 }
 
-export interface RegisteredPageOverlay extends RegisteredRenderer {
-  readonly slot: 'page.overlay';
-  readonly render: PageOverlayRenderer;
-}
-
 export interface RendererRegistry {
   register(slot: 'document', id: string, render: DocumentRenderer, options?: SlotOptions): Disposable;
   register(slot: 'page.overlay', id: string, render: PageOverlayRenderer, options?: SlotOptions): Disposable;

@@ -25,6 +25,8 @@ const PATTERNED: ReadonlySet<BorderLineStyle> = new Set<BorderLineStyle>([
   'doubleWave',
 ]);
 
+export const isPatternedStyle = (style: BorderLineStyle): boolean => PATTERNED.has(style);
+
 export const shadingColorOf = (value: string | undefined): string | undefined => {
   if (value === undefined) return undefined;
   if (value === 'auto') return undefined;
@@ -133,7 +135,7 @@ export const paintBorderEdge = (
     const node = box('docier-border');
     stamp(node, { [ATTR.border]: side });
     const placed = borderGeometryOf(subBandOf(band, axis, index, lines), axis, frame, scale);
-    if (PATTERNED.has(edge.style)) {
+    if (isPatternedStyle(edge.style)) {
       applyStyle(
         node,
         positionStyle(placed, {

@@ -1,3 +1,4 @@
+import { blocksOfPage } from '../paint/page-blocks.js';
 import type {
   AnchorAlign,
   AtomPlacement,
@@ -164,18 +165,10 @@ export interface PlacedFloat {
   readonly order: number;
 }
 
-export const regionBlocksOf = (page: PageFragment): readonly BlockFragment[] => {
-  const out: BlockFragment[] = [...page.blocks];
-  if (page.header !== undefined) out.push(...page.header.blocks);
-  if (page.footer !== undefined) out.push(...page.footer.blocks);
-  if (page.footnotes !== undefined) out.push(...page.footnotes.blocks);
-  return out;
-};
-
 export const floatsInPage = (page: PageFragment): readonly PlacedFloat[] => {
   const found: PlacedFloat[] = [];
   let order = 0;
-  for (const block of regionBlocksOf(page)) {
+  for (const block of blocksOfPage(page)) {
     for (const line of block.lines) {
       for (const atom of line.atoms) {
         const object = atom.object;

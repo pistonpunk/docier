@@ -1,3 +1,4 @@
+import { foldedText } from '../words.js';
 import type { TokenCatalogueEntry, TokenKind, TokenValueType } from '../../tokens/types.js';
 import type { PlaceholderBook } from './book.js';
 
@@ -11,12 +12,9 @@ export interface PlaceholderChoice {
   readonly sample: string | undefined;
 }
 
-const plain = (text: string): string =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
 const scoreOf = (choice: PlaceholderChoice, words: readonly string[]): number => {
-  const name = plain(choice.name);
-  const rest = plain(`${choice.key} ${choice.group} ${choice.description}`);
+  const name = foldedText(choice.name);
+  const rest = foldedText(`${choice.key} ${choice.group} ${choice.description}`);
   let score = 0;
   for (const word of words) {
     if (name.startsWith(word)) score += 8;
@@ -49,7 +47,7 @@ export const choicesOf = (
   );
   entries.sort((a, b) => order(a) - order(b));
   const choices = entries.map((entry) => choiceOf(book, entry));
-  const words = plain(query).split(/\s+/).filter((word) => word !== '');
+  const words = foldedText(query).split(/\s+/).filter((word) => word !== '');
   if (words.length === 0) {
     const groups = [...new Set(choices.map((choice) => choice.group))];
     return choices.sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group));

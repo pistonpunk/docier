@@ -19,8 +19,6 @@ const READABLE_TYPES: ReadonlyMap<string, string> = new Map([
   ['avif', 'image/avif'],
 ]);
 
-export const IMAGE_ACCEPT = [...new Set(READABLE_TYPES.values())].join(',');
-
 const MAX_SIDE_PX = 2400;
 
 const JPEG_QUALITY = 0.9;
@@ -180,13 +178,4 @@ export const imageArgsOf = async (file: ImageFileLike): Promise<InsertImageArgs 
       ? { width: result.size.width / 3, height: result.size.height / 3 }
       : result.size;
   return argsOf(result.encoded, shown, name);
-};
-
-export const turnedImage = async (
-  bytes: Uint8Array,
-  contentType: string,
-  quarterTurns: number,
-): Promise<InsertImageArgs | undefined> => {
-  const result = await reencoded(bytes, contentType, ((quarterTurns % 4) + 4) % 4);
-  return result === undefined ? undefined : argsOf(result.encoded, undefined, 'Picture');
 };

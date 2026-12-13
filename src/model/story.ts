@@ -20,17 +20,6 @@ export type StoryKind =
   | 'textbox'
   | 'glossary';
 
-export const STORY_KIND_LOCAL_NAMES: Readonly<Record<StoryKind, string>> = {
-  body: 'body',
-  header: 'hdr',
-  footer: 'ftr',
-  footnote: 'footnotes',
-  endnote: 'endnotes',
-  comment: 'comments',
-  textbox: 'txbxContent',
-  glossary: 'body',
-};
-
 export interface StoryNote {
   readonly noteId: number;
   readonly noteKind: string;
@@ -199,12 +188,5 @@ export const storyKindForPartName = (partName: string): StoryKind | undefined =>
   if (stem === 'footnotes') return 'footnote';
   if (stem === 'endnotes') return 'endnote';
   if (stem === 'comments' || stem === 'commentsExtended') return 'comment';
-  return undefined;
-};
-
-export const storyKindForRootName = (localName: string): StoryKind | undefined => {
-  for (const [kind, name] of Object.entries(STORY_KIND_LOCAL_NAMES)) {
-    if (name === localName) return kind as StoryKind;
-  }
   return undefined;
 };

@@ -1,6 +1,5 @@
 import type { CommandId, DocierErrorCode, ErrorContext } from './types.js';
 
-
 export interface DocierErrorInit {
   readonly code: DocierErrorCode;
   readonly message?: string | undefined;
@@ -107,8 +106,6 @@ export class DocierError extends Error {
   }
 }
 
-export const docierError = (init: DocierErrorInit): DocierError => new DocierError(init);
-
 export const toDocierError = (
   cause: unknown,
   code: DocierErrorCode,
@@ -123,10 +120,5 @@ export const toDocierError = (
     context: { operation, ...context },
   });
 };
-
-export const messageOf = (error: DocierError): string =>
-  error.detail === undefined ? error.message : `${error.message}: ${error.detail}`;
-
-export const defaultMessage = (code: DocierErrorCode): string => DEFAULT_MESSAGES[code];
 
 export const commandIdOf = (id: string): CommandId => id as CommandId;

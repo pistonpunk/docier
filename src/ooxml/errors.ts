@@ -56,6 +56,3 @@ export class DocierParseError extends DocierError {
 }
 
 export const isDocierError = (value: unknown): value is DocierError => value instanceof DocierError;
-
-export const isDocierParseError = (value: unknown): value is DocierParseError =>
-  value instanceof DocierParseError;

@@ -1,3 +1,4 @@
+import { foldedText } from '../edit/words.js';
 import type { Ui } from './context.js';
 import { el, setText, toggleAttribute } from './dom.js';
 import type { Child } from './dom.js';
@@ -91,9 +92,6 @@ export interface ListOptions<T> {
   readonly footer?: Node | undefined;
 }
 
-const folded = (text: string): string =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
 let listCount = 0;
 
 export const listbox = <T>(options: ListOptions<T>): HTMLElement => {
@@ -130,9 +128,9 @@ export const listbox = <T>(options: ListOptions<T>): HTMLElement => {
   };
 
   const draw = (query: string): void => {
-    const words = folded(query).split(/\s+/).filter((word) => word !== '');
+    const words = foldedText(query).split(/\s+/).filter((word) => word !== '');
     const matching = options.choices.filter((choice) => {
-      const text = folded(`${choice.label} ${choice.words ?? ''} ${choice.group ?? ''}`);
+      const text = foldedText(`${choice.label} ${choice.words ?? ''} ${choice.group ?? ''}`);
       return words.every((word) => text.includes(word));
     });
     let group: string | undefined;
@@ -186,10 +184,10 @@ export const listbox = <T>(options: ListOptions<T>): HTMLElement => {
       const entry = shown[active];
       if (entry !== undefined) options.pick(entry.choice.value);
     } else if (!searching && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
-      const wanted = folded(event.key);
+      const wanted = foldedText(event.key);
       const next = [...shown.keys()]
         .map((offset) => (active + 1 + offset) % shown.length)
-        .find((at) => folded(shown[at]?.choice.label ?? '').startsWith(wanted));
+        .find((at) => foldedText(shown[at]?.choice.label ?? '').startsWith(wanted));
       if (next !== undefined) mark(next, true);
     }
   };

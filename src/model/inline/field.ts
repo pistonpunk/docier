@@ -56,9 +56,6 @@ export const parseFieldInstruction = (instruction: string): FieldInstruction => 
   return { type: type.trim(), switches };
 };
 
-export const fieldSwitchArgument = (field: FieldSpan | SimpleFieldSpan, name: string): string | undefined =>
-  field.switches.find((entry) => entry.name === name)?.argument;
-
 export const collectRuns = (inlines: readonly InlineNode[]): readonly Run[] => {
   const runs: Run[] = [];
   const walk = (nodes: readonly InlineNode[]): void => {

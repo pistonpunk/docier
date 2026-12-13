@@ -1,10 +1,12 @@
 import type { Mp } from '../units/index.js';
 import { emu, emuToMp, maxMp, mp, roundHalfEven } from '../units/index.js';
-import { isXmlElement } from '../ooxml/xml/index.js';
+import { childElements } from '../ooxml/xml/index.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
 import {
   A_NAMESPACE,
   A_STRICT_NAMESPACE,
+  WPG_NAMESPACE,
+  WPS_NAMESPACE,
   WP_NAMESPACE,
   WP_STRICT_NAMESPACE,
 } from '../ooxml/namespaces.js';
@@ -32,14 +34,11 @@ const isWp = (element: XmlElement): boolean =>
 const isA = (element: XmlElement): boolean =>
   inNamespaces(element, [A_NAMESPACE, A_STRICT_NAMESPACE]);
 
-const childrenOf = (element: XmlElement): readonly XmlElement[] =>
-  element.children.filter(isXmlElement);
-
 const descendantIn = (
   element: XmlElement,
   matches: (candidate: XmlElement) => boolean,
 ): XmlElement | undefined => {
-  for (const child of childrenOf(element)) {
+  for (const child of childElements(element)) {
     if (matches(child)) return child;
     const nested = descendantIn(child, matches);
     if (nested !== undefined) return nested;
@@ -136,7 +135,7 @@ const WRAP_MODES: Readonly<Record<string, ObjectWrap>> = {
 };
 
 const wrapOf = (anchor: XmlElement): ObjectWrap => {
-  for (const child of childrenOf(anchor)) {
+  for (const child of childElements(anchor)) {
     if (!isWp(child)) continue;
     const mode = WRAP_MODES[child.localName];
     if (mode !== undefined) return mode;
@@ -168,19 +167,19 @@ const offsetOf = (
   axis: 'positionH' | 'positionV',
   align: (value: string) => AnchorAlign | undefined,
 ): OffsetAxis => {
-  const holder = childrenOf(anchor).find(
+  const holder = childElements(anchor).find(
     (child) => isWp(child) && child.localName === axis,
   );
   if (holder === undefined) return { value: mp(0), relative: 'column', align: undefined };
   const relative = RELATIVE_TO[attributeValue(holder, 'relativeFrom') ?? ''] ?? 'column';
-  const offset = childrenOf(holder).find(
+  const offset = childElements(holder).find(
     (child) => isWp(child) && child.localName === 'posOffset',
   );
   const raw = offset === undefined ? undefined : textOf(offset);
   const parsed = raw === undefined || raw === '' ? Number.NaN : Number.parseInt(raw, 10);
   const emuOffset = Number.isFinite(parsed) ? parsed : undefined;
   if (emuOffset !== undefined) return { value: emuToMp(emu(emuOffset)), relative, align: undefined };
-  const alignElement = childrenOf(holder).find(
+  const alignElement = childElements(holder).find(
     (child) => isWp(child) && child.localName === 'align',
   );
   const named = alignElement === undefined ? undefined : alignValueOf(alignElement);
@@ -260,11 +259,11 @@ const placementOf = (
   element: XmlElement,
   fallbackId: string | number | undefined,
 ): ObjectPlacement | undefined => {
-  const inline = childrenOf(element).find(
+  const inline = childElements(element).find(
     (child) => isWp(child) && (child.localName === 'inline' || child.localName === 'anchor'),
   );
   if (inline === undefined) return undefined;
-  const extent = childrenOf(inline).find((child) => isWp(child) && child.localName === 'extent');
+  const extent = childElements(inline).find((child) => isWp(child) && child.localName === 'extent');
   if (extent === undefined) return undefined;
   const cx = integerAttribute(extent, 'cx');
   const cy = integerAttribute(extent, 'cy');
@@ -294,8 +293,6 @@ const placementOf = (
       inline.localName === 'anchor' ? anchorOf(inline) : undefined,
   };
 };
-
-const WPS_NAMESPACE = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape';
 
 const isWps = (element: XmlElement): boolean => element.uri === WPS_NAMESPACE;
 
@@ -329,8 +326,6 @@ const shapeOf = (element: XmlElement): ObjectShape | undefined => {
   };
 };
 
-const WPG_NAMESPACE = 'http://schemas.microsoft.com/office/word/2010/wordprocessingGroup';
-
 const isWpg = (element: XmlElement): boolean =>
   element.uri === WPG_NAMESPACE || element.uri === WPG_NAMESPACE.replace('/2010/', '/2009/');
 
@@ -351,7 +346,7 @@ const groupChildrenOf = (element: XmlElement): readonly ObjectChild[] => {
 
   const children: ObjectChild[] = [];
   const visit = (holder: XmlElement): void => {
-    for (const child of childrenOf(holder)) {
+    for (const child of childElements(holder)) {
       if (!isWpg(child)) continue;
       if (child.localName === 'grpSp') {
         visit(child);
@@ -385,7 +380,7 @@ const groupChildrenOf = (element: XmlElement): readonly ObjectChild[] => {
 };
 
 const aChild = (element: XmlElement, localName: string): XmlElement | undefined =>
-  childrenOf(element).find((child) => isA(child) && child.localName === localName);
+  childElements(element).find((child) => isA(child) && child.localName === localName);
 
 const rectOf = (
   offset: XmlElement | undefined,

@@ -10,6 +10,6 @@
     "tsBuildInfoFile": "./tsconfig.test.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["src", "test"],
+  "include": ["src", "test", "e2e", "playwright.config.ts"],
   "exclude": ["test/model-gate.test.ts"]
 }

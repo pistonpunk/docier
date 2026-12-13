@@ -1,3 +1,4 @@
+import { asciiBytes } from './bytes.js';
 import { PdfDict, PdfName, pdfDict, pdfLiteral, pdfStream } from './objects.js';
 import type { PdfRef, PdfStreamObject } from './objects.js';
 
@@ -24,12 +25,6 @@ const PRIMARIES: Readonly<Record<string, readonly number[]>> = {
 };
 
 const s15Fixed16 = (value: number): number => Math.round(value * FIXED_ONE) | 0;
-
-const asciiBytes = (text: string): Uint8Array => {
-  const out = new Uint8Array(text.length);
-  for (let index = 0; index < text.length; index += 1) out[index] = text.charCodeAt(index) & 0xff;
-  return out;
-};
 
 const withSignature = (signature: string, payload: Uint8Array): Uint8Array => {
   const out = new Uint8Array(4 + payload.byteLength);

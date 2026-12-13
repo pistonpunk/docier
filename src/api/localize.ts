@@ -45,21 +45,3 @@ const overrideMessage = (
   const fallback = override[fallbackLocale]?.[text];
   return fallback ?? text;
 };
-
-export interface Localizer {
-  readonly locale: LocaleCode;
-  readonly fallbackLocale: LocaleCode;
-  readonly messages: MessagesOverride | undefined;
-  text(value: LocalizedString | undefined): string;
-}
-
-export const createLocalizer = (
-  locale: LocaleCode,
-  fallbackLocale: LocaleCode,
-  messages: MessagesOverride | undefined,
-): Localizer => ({
-  locale,
-  fallbackLocale,
-  messages,
-  text: (value) => resolveLocalized(value, locale, fallbackLocale, messages) ?? '',
-});

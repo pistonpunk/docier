@@ -41,7 +41,12 @@ export {
 
 export { ATTR } from './dom.js';
 
-export type { SlotError, SlotOptions, RegisteredDocumentRenderer, RegisteredPageOverlay, RegisteredRenderer } from './registry.js';
+export type {
+  SlotError,
+  SlotOptions,
+  RegisteredDocumentRenderer,
+  RegisteredRenderer,
+} from './registry.js';
 export { DEFAULT_SLOT_PRIORITY, appendSlotContent, createRendererRegistry } from './registry.js';
 
 export {

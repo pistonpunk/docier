@@ -10,10 +10,8 @@ import type { EditSelection } from './selection.js';
 import {
   caretSelection,
   collapseForDirection,
-  endOf,
   isCollapsed,
   selectionOf,
-  startOf,
   stepCluster,
 } from './selection.js';
 
@@ -281,11 +279,6 @@ export const moveStoryEnd = (
   options: MoveOptions = {},
 ): EditSelection =>
   apply(index, selection, storyEnd(index, selection.focus), 'upstream', options.extend ?? false);
-
-export const selectionBounds = (selection: EditSelection): { readonly start: DocPos; readonly end: DocPos } => ({
-  start: startOf(selection),
-  end: endOf(selection),
-});
 
 export const boundaryBefore = (index: PositionIndex, pos: DocPos): DocPos =>
   stepPosition(index, index.clamp(pos), -1);

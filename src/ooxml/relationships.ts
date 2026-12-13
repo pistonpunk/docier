@@ -1,3 +1,4 @@
+import { preservedRootAttributes } from './content-types.js';
 import { DocierError } from './errors.js';
 import {
   CONTENT_TYPES_PART_NAME,
@@ -17,7 +18,6 @@ import {
   declareNamespace,
   getAttributeValue,
   hasXmlErrors,
-  namespaceDeclarationPrefix,
   parseXmlBytes,
   rootElement,
   serializeXmlBytes,
@@ -150,26 +150,11 @@ export const compareRelationshipIds = (a: string, b: string): number => {
   return 0;
 };
 
-export const relationshipTypeLocalName = (type: string): string => {
-  const slash = type.lastIndexOf('/');
-  return slash < 0 ? type : type.slice(slash + 1);
-};
-
 const removeAttributeNamed = (element: XmlElement, localName: string): void => {
   const index = element.attributes.findIndex(
     (attribute) => attribute.localName === localName && attribute.uri === '',
   );
   if (index >= 0) element.attributes.splice(index, 1);
-};
-
-const preservedRootAttributes = (root: XmlElement | undefined): XmlAttribute[] => {
-  if (root === undefined) return [];
-  const kept: XmlAttribute[] = [];
-  for (const attribute of root.attributes) {
-    if (namespaceDeclarationPrefix(attribute) === '') continue;
-    kept.push({ ...attribute });
-  }
-  return kept;
 };
 
 const resolveTargetMode = (value: string | undefined): RelationshipTargetMode => {

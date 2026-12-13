@@ -15,30 +15,20 @@ export type {
 } from './nodes.js';
 
 export {
-  attributeName,
   childElements,
   createAttribute,
-  createCData,
-  createComment,
   createDeclaration,
   createDocument,
   createElement,
-  createProcessingInstruction,
   createText,
   declareNamespace,
   elementName,
-  findAttributeByName,
-  findChild,
   findChildren,
   getAttribute,
   getAttributeValue,
   hasXmlErrors,
-  isNamespaceDeclaration,
-  isXmlCData,
   isXmlCharacterData,
-  isXmlComment,
   isXmlElement,
-  isXmlText,
   namespaceDeclarationPrefix,
   removeAttribute,
   rootElement,
@@ -47,14 +37,9 @@ export {
   xmlSpaceOf,
 } from './nodes.js';
 
-export {
-  MAX_CHARACTER_REFERENCE_LENGTH,
-  PREDEFINED_ENTITIES,
-  parseXmlText,
-  stripByteOrderMark,
-} from './parse.js';
+export { MAX_CHARACTER_REFERENCE_LENGTH, PREDEFINED_ENTITIES, parseXmlText } from './parse.js';
 
-export { encodeXmlCData, escapeXmlAttribute, escapeXmlText, serializeXml, serializeXmlNode } from './serialize.js';
+export { encodeXmlCData, serializeXml, serializeXmlNode } from './serialize.js';
 
 export type { DecodedXmlSource, XmlSerializeBytesOptions } from './io.js';
 export { decodeXmlSource, parseXmlBytes, serializeXmlBytes } from './io.js';

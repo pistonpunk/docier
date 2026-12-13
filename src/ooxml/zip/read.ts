@@ -334,14 +334,6 @@ export const readZipArchive = (bytes: Uint8Array, options: ZipReadOptions = {}):
   };
 };
 
-export const findZipEntry = (archive: ZipArchive, name: string): ZipEntry | undefined => {
-  for (let index = archive.entries.length - 1; index >= 0; index -= 1) {
-    const entry = archive.entries[index];
-    if (entry !== undefined && entry.name === name) return entry;
-  }
-  return undefined;
-};
-
 export const duplicateZipEntryNames = (archive: ZipArchive): readonly string[] => {
   const seen = new Set<string>();
   const duplicates = new Set<string>();

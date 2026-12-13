@@ -1,6 +1,7 @@
+import { concatBytes } from '../../ooxml/bytes.js';
 import type { Sfnt } from '../../sfnt/sfnt.js';
 import type { FontTable } from './table-builder.js';
-import { buildSfnt, concatChunks, paddedTo } from './table-builder.js';
+import { buildSfnt, paddedTo } from './table-builder.js';
 
 export interface SubsetResult {
   readonly bytes: Uint8Array;
@@ -73,7 +74,7 @@ export const subsetTrueType = (font: Sfnt, requested: ReadonlySet<number>): Subs
     offset += chunk.byteLength;
   }
   loca.push(offset);
-  const glyf = concatChunks(glyphChunks);
+  const glyf = concatBytes(glyphChunks);
 
   const locaBytes = new Uint8Array((numGlyphs + 1) * 4);
   const locaView = new DataView(locaBytes.buffer);

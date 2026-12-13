@@ -20,13 +20,10 @@ export const ZIP_UINT16_SENTINEL = 0xffff;
 export const ZIP_UINT32_SENTINEL = 0xffffffff;
 
 export const ZIP_FLAG_ENCRYPTED = 0x0001;
-export const ZIP_FLAG_DATA_DESCRIPTOR = 0x0008;
 export const ZIP_FLAG_UTF8_NAME = 0x0800;
 
 export const DOS_EPOCH_TIME = 0x0000;
 export const DOS_EPOCH_DATE = 0x0021;
-
-export const MS_DOS_HOST_SYSTEM = 0;
 export const VERSION_MADE_BY = 0x0014;
 export const VERSION_NEEDED_MINIMAL = 20;
 export const VERSION_NEEDED_ZIP64 = 45;

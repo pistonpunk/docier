@@ -96,16 +96,6 @@ export class NumberingInstance extends ModelNode {
   }
 }
 
-export type NumberingSource = 'direct' | 'style' | 'removed' | 'none';
-
-export interface ParagraphNumbering {
-  readonly source: NumberingSource;
-  readonly numId: number | undefined;
-  readonly ilvl: number;
-  readonly styleNumId: number | undefined;
-  readonly styleIlvl: number | undefined;
-}
-
 export const isNumberingRemoved = (numId: number | undefined): boolean => numId === 0;
 
 export const resolveLevel = (

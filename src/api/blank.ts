@@ -1,3 +1,4 @@
+import { R_NAMESPACE as R, W_NAMESPACE as W } from '../ooxml/namespaces.js';
 import { createStoredZipEntry, writeZipArchive } from '../ooxml/zip/index.js';
 
 export interface BlankDocumentOptions {
@@ -10,8 +11,6 @@ export interface BlankDocumentOptions {
 }
 
 const HEADER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';
 const TYPES = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
 

@@ -1,7 +1,7 @@
 import type { EighthPoint, PercentFiftieth, Twip } from '../../units/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import { insertOrdered } from '../schema-order.js';
-import { isOn, integerFrom, createWElement, setWAttr, wAttr, wChild, wChildren } from '../xml.js';
+import { isOn, integerFrom, createWElement, setWAttr, wAttr, wChildren } from '../xml.js';
 import type { PropertyContainerReader, PropertyContainerWriter } from './property.js';
 import { Property } from './property.js';
 
@@ -18,26 +18,6 @@ export type BorderSide =
   | 'insideV'
   | 'tl2br'
   | 'tr2bl';
-
-export type BorderStyle =
-  | 'nil'
-  | 'none'
-  | 'single'
-  | 'thick'
-  | 'double'
-  | 'dotted'
-  | 'dashed'
-  | 'dotDash'
-  | 'dotDotDash'
-  | 'triple'
-  | 'wave'
-  | 'doubleWave'
-  | 'dashSmallGap'
-  | 'dashDotStroked'
-  | 'threeDEmboss'
-  | 'threeDEngrave'
-  | 'outset'
-  | 'inset';
 
 export class PropertyGroup {
   protected readonly handle: Property;
@@ -511,9 +491,3 @@ export class VerticalMergeProperties extends PropertyGroup {
     if (index >= 0) element.attributes.splice(index, 1);
   }
 }
-
-export const firstWChildText = (element: XmlElement, localName: string, attribute: string): string | undefined => {
-  const child = wChild(element, localName);
-  if (child === undefined) return undefined;
-  return wAttr(child, attribute) ?? undefined;
-};

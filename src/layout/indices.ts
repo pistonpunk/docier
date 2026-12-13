@@ -65,7 +65,7 @@ const refOf = (line: LineRef): FragmentRef => ({
   baselineY: line.baselineY,
 });
 
-const memo = <T>(build: () => T): (() => T) => {
+export const memo = <T>(build: () => T): (() => T) => {
   let built: { readonly value: T } | undefined;
   return () => {
     built ??= { value: build() };

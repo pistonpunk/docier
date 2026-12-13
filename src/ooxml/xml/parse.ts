@@ -53,8 +53,6 @@ export const PREDEFINED_ENTITIES: Readonly<Record<string, string>> = {
   apos: "'",
 };
 
-export const XML_DECLARATION_PREFIX = '<?xml';
-
 const isWhitespaceCode = (code: number): boolean =>
   code === CODE_SPACE || code === CODE_TAB || code === CODE_LF || code === CODE_CR;
 
@@ -636,6 +634,3 @@ const trimTrailingWhitespace = (value: string): string => {
 };
 
 export const parseXmlText = (source: string): XmlDocument => new XmlParser(source).parse();
-
-export const stripByteOrderMark = (source: string): string =>
-  source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;

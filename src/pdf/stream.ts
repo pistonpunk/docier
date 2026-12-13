@@ -1,6 +1,7 @@
+import { concatBytes } from '../ooxml/bytes.js';
 import { getPinnedDeflateBackend, resolveDeflateBackend } from '../ooxml/zip/deflate.js';
 import type { DeflateFlavour } from '../ooxml/zip/deflate.js';
-import { adler32, asciiBytes, concatBytes } from './bytes.js';
+import { adler32, asciiBytes } from './bytes.js';
 
 const ZLIB_CM_DEFLATE = 0x78;
 const ZLIB_FLG_DEFAULT = 0x9c;

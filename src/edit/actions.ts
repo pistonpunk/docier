@@ -8,7 +8,7 @@ import type { Mp } from '../units/index.js';
 import type { ParagraphFormatPatch, RunFormatPatch } from './mutation.js';
 import { spanText } from './positions.js';
 import { wordAt } from './words.js';
-import type { MarkState, ParagraphMarks, RunMarks } from './inspect.js';
+import type { ParagraphMarks, RunMarks } from './inspect.js';
 import { markStateOver, marksAt, marksFrom, paragraphMarksAt } from './inspect.js';
 import {
   boundaryAfter,
@@ -677,25 +677,11 @@ export const collapseSelectionTo = (host: EditActionHost, to: 'start' | 'end'): 
   return selectionAction(caretSelection(pos, host.selection.affinity), 'collapse');
 };
 
-export const clearSelectionRange = (host: EditActionHost): ActionResult => {
-  const next = caretSelection(host.session.index.documentStart, 'downstream');
-  if (selectionEquals(next, host.selection)) return NO_CHANGE;
-  return selectionAction(next, 'clear');
-};
-
 export const selectAllAction = (host: EditActionHost): ActionResult => {
   const next = selectAll(host.session.index, host.selection.focus);
   if (selectionEquals(next, host.selection)) return NO_CHANGE;
   return selectionAction(next, 'set');
 };
-
-export const toggleState = (
-  host: EditActionHost,
-  read: (marks: RunMarks) => boolean,
-): MarkState =>
-  markStateOver(host.session.model, host.session, rangeAt(host), (resolved) =>
-    read(marksFrom(resolved)),
-  );
 
 export const activeMarks = (host: EditActionHost): RunMarks | undefined => {
   const marks = marksAt(host.session.model, host.session, host.selection.focus);
@@ -706,7 +692,3 @@ export const activeMarks = (host: EditActionHost): RunMarks | undefined => {
 
 export const activeParagraphMarks = (host: EditActionHost): ParagraphMarks | undefined =>
   paragraphMarksAt(host.session.model, host.session, host.selection.focus);
-
-export const NOTHING_SELECTED = 'Select text to format and try again';
-
-export const READ_ONLY_REASON = 'The document is read-only';

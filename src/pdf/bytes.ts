@@ -1,15 +1,3 @@
-export const concatBytes = (chunks: readonly Uint8Array[]): Uint8Array => {
-  let total = 0;
-  for (const chunk of chunks) total += chunk.byteLength;
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-};
-
 export const asciiBytes = (text: string): Uint8Array => {
   const out = new Uint8Array(text.length);
   for (let index = 0; index < text.length; index += 1) out[index] = text.charCodeAt(index) & 0xff;

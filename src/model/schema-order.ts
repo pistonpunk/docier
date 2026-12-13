@@ -1,5 +1,5 @@
 import type { XmlElement } from '../ooxml/xml/index.js';
-import { childElements, createWElement, isWElement } from './xml.js';
+import { childElements, createWElement } from './xml.js';
 
 type Wildcard = 'none' | 'head' | 'tail';
 
@@ -480,8 +480,6 @@ const wildcardOf = (parentLocalName: string): Wildcard =>
 export const childOrderOf = (parentLocalName: string): ReadonlyMap<string, number> | undefined =>
   ranksOf(parentLocalName);
 
-export const childWildcardOf = (parentLocalName: string): Wildcard => wildcardOf(parentLocalName);
-
 const rankOf = (
   table: ReadonlyMap<string, number>,
   undeclared: number | undefined,
@@ -552,11 +550,3 @@ export const removeOrderedChildren = (parent: XmlElement, localName: string): nu
   }
   return matches.length;
 };
-
-export const isKnownChildOf = (parentLocalName: string, localName: string): boolean =>
-  childOrderOf(parentLocalName)?.has(localName) ?? false;
-
-export const namespacedLocalName = (element: XmlElement): string => element.localName;
-
-export const isSameKind = (element: XmlElement, localName: string): boolean =>
-  isWElement(element, localName);

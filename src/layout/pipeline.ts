@@ -19,6 +19,7 @@ import {
   pageVariantOf,
   sectionOfBlock,
   withContentBoxes,
+  rectOf,
 } from './sections.js';
 import { LayoutCache } from './cache.js';
 import type { ThemeResolution } from './format.js';
@@ -71,8 +72,6 @@ export interface LayoutOptions {
   readonly showMarks?: boolean;
   readonly placeholders?: PlaceholderView | undefined;
 }
-
-const rectOf = (x: Mp, y: Mp, width: Mp, height: Mp): Rect => ({ x, y, width, height });
 
 const placeBlocks = (
   blocks: readonly BlockFragment[],
@@ -167,8 +166,6 @@ const tabStopTwips = (model: DocumentModel): Twip => {
   const raw = model.settings?.defaultTabStop;
   return raw === undefined || raw <= 0 ? twip(DEFAULT_TAB_STOP_TWIPS) : twip(raw);
 };
-
-
 
 const flowSections = (
   sections: readonly Section[],

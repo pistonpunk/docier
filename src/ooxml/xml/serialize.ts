@@ -26,10 +26,6 @@ const escapeMarkup = (value: string, quote: '"' | "'" | undefined): string => {
   return start === 0 ? value : out + value.slice(start);
 };
 
-export const escapeXmlText = (value: string): string => escapeMarkup(value, undefined);
-export const escapeXmlAttribute = (value: string, quote: '"' | "'" = '"'): string =>
-  escapeMarkup(value, quote);
-
 export const encodeXmlCData = (value: string): string => value.split(']]>').join(']]]]><![CDATA[>');
 
 interface PendingNode {

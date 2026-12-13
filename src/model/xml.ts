@@ -6,9 +6,6 @@ export const W = W_NAMESPACE;
 export const isWElement = (element: XmlElement, localName?: string): boolean =>
   element.uri === W_NAMESPACE && (localName === undefined || element.localName === localName);
 
-export const wChild = (element: XmlElement, localName: string): XmlElement | undefined =>
-  xml.findChild(element, W_NAMESPACE, localName);
-
 export const wChildren = (element: XmlElement, localName: string): readonly XmlElement[] =>
   xml.findChildren(element, W_NAMESPACE, localName);
 
@@ -77,8 +74,6 @@ export const textOfElement = (element: XmlElement): string => xml.textContent(el
 export const childElements = (element: XmlElement): readonly XmlElement[] =>
   element.children.filter((child): child is XmlElement => child.kind === 'element');
 
-export const qualifiedNameOf = (element: XmlElement): string => xml.elementName(element);
-
 export const isOn = (value: string | undefined): boolean | undefined => {
   if (value === undefined) return true;
   const normalised = value.trim().toLowerCase();
@@ -102,9 +97,3 @@ export const removeElement = (element: XmlElement): boolean => {
   if (parent === undefined) return false;
   return xml.removeChild(parent, element);
 };
-
-export const hasWNamespaceAttribute = (element: XmlElement): boolean =>
-  element.attributes.some((attribute) => attribute.uri === W_NAMESPACE);
-
-export const xmlSpaceOfElement = (element: XmlElement): string | undefined =>
-  xml.getAttributeValue(element, XML_NAMESPACE, 'space');

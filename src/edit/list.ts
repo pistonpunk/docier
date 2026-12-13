@@ -1,3 +1,4 @@
+import { clampLevel } from '../layout/numbering.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
 import { cloneNode, removeChild } from '../ooxml/xml/tree.js';
 import type {
@@ -7,7 +8,6 @@ import type {
   NumberingInstance,
 } from '../model/index.js';
 import {
-  MAX_NUMBERING_LEVEL,
   Paragraph,
   ParagraphProperties,
   createWElement,
@@ -136,9 +136,6 @@ const levelIndent = (level: number): number => LEVEL_STEP * (level + 1);
 
 const hangingOf = (spec: BuiltinLevel, level: number): number =>
   spec.legal === true ? Math.min(levelIndent(level), LEVEL_HANGING + 180 * level) : LEVEL_HANGING;
-
-const clampLevel = (level: number): number =>
-  level < 0 ? 0 : level > MAX_NUMBERING_LEVEL ? MAX_NUMBERING_LEVEL : level;
 
 const numberingPropertiesOf = (element: XmlElement): ParagraphProperties =>
   ParagraphProperties.inOwner(element);

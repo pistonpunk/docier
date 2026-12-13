@@ -352,14 +352,4 @@ export const upFrom = (
   page?: number | undefined,
 ): VerticalMove | undefined => verticalFrom(index, pos, affinity, goalX, -1, page);
 
-export const caretRectOf = (
-  index: PositionIndex,
-  pos: DocPos,
-  affinity: TextAffinity,
-): { readonly x: Mp; readonly top: Mp; readonly height: Mp } | undefined => {
-  const geometry = caretGeometryOf(index, pos, affinity);
-  if (geometry === undefined) return undefined;
-  return { x: geometry.x, top: geometry.y, height: geometry.height };
-};
-
 export { docPos };

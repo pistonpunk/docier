@@ -1,7 +1,7 @@
 export type { PropertyContainerReader, PropertyContainerWriter } from './property.js';
 export { Property, propertyOf } from './property.js';
 
-export type { BorderSide, BorderStyle, TabStop, WidthType, WidthValue } from './common.js';
+export type { BorderSide, TabStop, WidthType, WidthValue } from './common.js';
 export {
   BorderProperties,
   BordersProperties,
@@ -14,16 +14,13 @@ export {
   UnderlineProperties,
   VerticalMergeProperties,
   WidthProperties,
-  firstWChildText,
 } from './common.js';
 
 export type { PropertyEntry } from './property-keys.js';
 export {
   BOOLEAN_ELEMENTS,
   TOGGLE_PROPERTIES,
-  childPropertyNames,
   entriesOf,
-  entryBoolean,
   isBooleanElement,
   isToggleProperty,
   propertyKey,
@@ -43,15 +40,9 @@ export type {
   CellMargins,
   RowHeightRule,
   TableLayout,
-  TableStyleCondition,
   VerticalAlignment,
 } from './table-properties.js';
-export {
-  TableCellProperties,
-  TableProperties,
-  TableRowProperties,
-  TableStyleConditionalProperties,
-} from './table-properties.js';
+export { TableCellProperties, TableProperties, TableRowProperties } from './table-properties.js';
 
 export type {
   HeaderFooterKind,

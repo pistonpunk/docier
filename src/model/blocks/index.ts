@@ -16,7 +16,6 @@ export type {
 export {
   CONTENT_CONTROL_TYPE_ELEMENTS,
   ContentControl,
-  MAX_CONTENT_CONTROL_TAG_LENGTH,
   blocksLogicalText,
   buildBlocks,
 } from './content-control.js';

@@ -13,7 +13,7 @@ export interface CounterValues {
   readonly value: number;
 }
 
-const clampLevel = (level: number): number =>
+export const clampLevel = (level: number): number =>
   level < 0 ? 0 : level > MAX_NUMBERING_LEVEL ? MAX_NUMBERING_LEVEL : level;
 
 export class NumberingCounters {

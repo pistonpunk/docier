@@ -104,7 +104,7 @@ export interface ContentTypeDiagnostic {
   readonly name: string;
 }
 
-const preservedRootAttributes = (root: XmlElement | undefined): XmlAttribute[] => {
+export const preservedRootAttributes = (root: XmlElement | undefined): XmlAttribute[] => {
   if (root === undefined) return [];
   const kept: XmlAttribute[] = [];
   for (const attribute of root.attributes) {
@@ -114,7 +114,7 @@ const preservedRootAttributes = (root: XmlElement | undefined): XmlAttribute[] =
   return kept;
 };
 
-const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+export const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 const compareExtensions = (a: string, b: string): number =>
   compareStrings(a.toLowerCase(), b.toLowerCase()) || compareStrings(a, b);

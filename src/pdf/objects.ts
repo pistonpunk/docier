@@ -1,4 +1,5 @@
-import { asciiBytes, concatBytes, hexText, utf16BeBytes } from './bytes.js';
+import { concatBytes } from '../ooxml/bytes.js';
+import { asciiBytes, hexText, utf16BeBytes } from './bytes.js';
 import { formatNumber } from './content.js';
 
 export class PdfName {
