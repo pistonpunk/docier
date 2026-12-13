@@ -94,7 +94,7 @@ export class DocumentModel {
   readonly context: ModelContext;
   readonly diagnostics: DiagnosticCollector;
   readonly styles: StylesPart | undefined;
-  readonly settings: SettingsPart | undefined;
+  private settingsPart: SettingsPart | undefined;
   theme: ThemePart | undefined;
   readonly resolver: StyleResolver;
   readonly mainPartName: string;
@@ -115,7 +115,7 @@ export class DocumentModel {
     this.theme = init.theme;
     this.numberingPart = init.numbering;
     this.numberingPartName = init.parts.numbering;
-    this.settings = init.settings;
+    this.settingsPart = init.settings;
     this.resolver = init.resolver;
     this.declaredParts = init.parts;
   }
@@ -149,6 +149,10 @@ export class DocumentModel {
     this.storyList = kept;
     this.storyById = new Map(kept.map((entry) => [entry.id, entry]));
     return true;
+  }
+
+  get settings(): SettingsPart | undefined {
+    return this.settingsPart;
   }
 
   get parts(): ModelParts {
@@ -506,6 +510,27 @@ export class DocumentModel {
       });
     }
     return this.numberingPart as NumberingPart;
+  }
+
+  ensureSettings(): SettingsPart {
+    const existing = this.settingsPart;
+    if (existing !== undefined) return existing;
+    const root = createElement('settings', 'w', W_NAMESPACE);
+    declareNamespace(root, 'w', W_NAMESPACE);
+    const document = createDocument(createDeclaration());
+    document.children.push(root);
+    const name = this.package.hasPart(SETTINGS_PART_NAME)
+      ? this.package.allocateName('settings')
+      : SETTINGS_PART_NAME;
+    this.package.createDocumentPart(name, document, { role: 'settings' });
+    this.package.addRelationship(this.mainPartName, {
+      type: RELATIONSHIP_TYPES.settings ?? '',
+      target: relativeTargetFor(this.mainPartName, name),
+    });
+    const settings = new SettingsPart(root);
+    this.settingsPart = settings;
+    this.declaredParts = { ...this.declaredParts, settings: name };
+    return settings;
   }
 
   dropNumbering(): boolean {

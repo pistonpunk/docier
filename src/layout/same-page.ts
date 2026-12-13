@@ -112,6 +112,8 @@ const samePage = (left: PageFragment, right: PageFragment): boolean =>
     sameRect(left.page, right.page) &&
     sameRect(left.contentBox, right.contentBox) &&
     sameBorders(left.pageBorders, right.pageBorders) &&
+    sameRect(left.pageBorderBox, right.pageBorderBox) &&
+    left.background === right.background &&
     sameList(left.blocks, right.blocks, sameBlock) &&
     sameList(left.tables, right.tables, sameTable) &&
     sameOptional(left.header, right.header, sameRegion) &&

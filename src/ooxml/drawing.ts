@@ -405,6 +405,7 @@ export interface TextBoxRequest {
   readonly sizeHalfPoints?: number;
   readonly anchor?: DrawingAnchorRequest | undefined;
   readonly noOutline?: boolean | undefined;
+  readonly centred?: boolean | undefined;
 }
 
 export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
@@ -539,6 +540,22 @@ export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
     run.children.unshift(runProperties);
     runProperties.parent = run;
   }
+  if (request.centred === true) {
+    const properties = namespaced('pPr', 'w', WORD_NAMESPACE);
+    properties.selfClosing = false;
+    const spacing = namespaced('spacing', 'w', WORD_NAMESPACE);
+    withAttributes(spacing, [
+      ['before', '0', 'w', WORD_NAMESPACE],
+      ['after', '0', 'w', WORD_NAMESPACE],
+    ]);
+    const alignment = namespaced('jc', 'w', WORD_NAMESPACE);
+    withAttributes(alignment, [['val', 'center', 'w', WORD_NAMESPACE]]);
+    properties.children.push(spacing, alignment);
+    spacing.parent = properties;
+    alignment.parent = properties;
+    paragraph.children.push(properties);
+    properties.parent = paragraph;
+  }
   paragraph.children.push(run);
   run.parent = paragraph;
   content.children.push(paragraph);
@@ -554,6 +571,7 @@ export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
     ['tIns', '45720', '', ''],
     ['rIns', '91440', '', ''],
     ['bIns', '45720', '', ''],
+    ['anchor', request.centred === true ? 'ctr' : 't', '', ''],
   ]);
 
   wsp.children.push(cNvSpPr, spPr, txbx, bodyPr);
@@ -574,7 +592,7 @@ export const buildTextBoxDrawing = (request: TextBoxRequest): XmlElement => {
     const position = (axis: 'positionH' | 'positionV'): XmlElement => {
       const holder = namespaced(axis, 'wp', DRAWING_NAMESPACES.wp);
       holder.selfClosing = false;
-      withAttributes(holder, [['relativeFrom', 'margin', '', '']]);
+      withAttributes(holder, [['relativeFrom', request.centred === true ? 'page' : 'margin', '', '']]);
       const align = namespaced('align', 'wp', DRAWING_NAMESPACES.wp);
       let value = 'center';
       if (anchor.align === 'left') value = axis === 'positionH' ? 'left' : 'top';

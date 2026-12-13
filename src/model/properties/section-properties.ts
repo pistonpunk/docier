@@ -1,8 +1,10 @@
 import type { Twip } from '../../units/index.js';
 import { twip } from '../../units/index.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
+import { setAttribute } from '../../ooxml/xml/index.js';
+import { R_NAMESPACE } from '../../ooxml/index.js';
 import { ensureOrderedChild, findOrderedChild, findOrderedChildren } from '../schema-order.js';
-import { integerFrom, isOn, childElements, createWElement, removeElement, setWAttr } from '../xml.js';
+import { integerFrom, isOn, childElements, createWElement, removeElement, removeWAttr, setWAttr } from '../xml.js';
 import type { BordersProperties } from './common.js';
 import { BordersProperties as Borders } from './common.js';
 import type { PropertyContainerReader, PropertyContainerWriter } from './property.js';
@@ -186,7 +188,13 @@ export class SectionProperties {
 
   set columnCount(to: number) {
     const element = this.prop('cols').ensure();
+    element.children = element.children.filter((child) => child.kind !== 'element');
+    removeWAttr(element, 'equalWidth');
     setWAttr(element, 'num', String(to));
+  }
+
+  set columnSpacing(to: Twip) {
+    setWAttr(this.prop('cols').ensure(), 'space', String(to));
   }
 
   get verticalAlignment(): VerticalSectionAlignment | undefined {
@@ -281,6 +289,29 @@ export class SectionProperties {
     return this.prop('pgNumType').element;
   }
 
+  get pageNumberStart(): number | undefined {
+    return integerFrom(this.prop('pgNumType').attribute('start'));
+  }
+
+  get pageNumberFormat(): string | undefined {
+    return this.prop('pgNumType').attribute('fmt');
+  }
+
+  setPageNumbering(to: {
+    readonly start?: number | undefined;
+    readonly format?: string | undefined;
+  }): void {
+    const element = this.prop('pgNumType').ensure();
+    for (const [name, value] of [
+      ['fmt', to.format],
+      ['start', to.start],
+    ] as const) {
+      if (value === undefined) removeWAttr(element, name);
+      else setWAttr(element, name, String(value));
+    }
+    if (element.attributes.length === 0) removeElement(element);
+  }
+
   get footnoteProperties(): XmlElement | undefined {
     return this.prop('footnotePr').element;
   }
@@ -327,7 +358,8 @@ export class SectionProperties {
     );
     const target = existing ?? createWElement(element, localName);
     setWAttr(target, 'type', which);
-    setWAttr(target, 'id', relationshipId);
+    removeWAttr(target, 'id');
+    setAttribute(target, 'id', relationshipId, 'r', R_NAMESPACE);
     if (existing === undefined) insertReference(element, target);
   }
 

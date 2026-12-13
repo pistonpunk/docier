@@ -19,7 +19,7 @@ import type { EditSession, EditSnapshot, ParagraphSlot } from '../edit/session.j
 import { createEditSession } from '../edit/session.js';
 import type { RunFormatPatch } from '../edit/mutation.js';
 import { paragraphLength } from '../edit/mutation.js';
-import { keepInStory, snapToUnits } from '../edit/units.js';
+import { keepInStory, keepOnPage, snapToUnits } from '../edit/units.js';
 import type { ParagraphIndents } from '../edit/inspect.js';
 import { indentsAt } from '../edit/inspect.js';
 import type { EditSelection, SelectionReason } from '../edit/selection.js';
@@ -430,22 +430,6 @@ export const createEditor = (
     return width <= 0 ? undefined : mp(fromCssPx(width, 1));
   };
 
-  const pageBackgroundOf = (source: DocumentModel | undefined): string | undefined => {
-    if (source === undefined) return undefined;
-    const root = source.body().element.parent;
-    if (root === undefined) return undefined;
-    const background = root.children.find(
-      (child) => child.kind === 'element' && child.localName === 'background',
-    );
-    if (background === undefined || background.kind !== 'element') return undefined;
-    const fill = background.children.find(
-      (child) => child.kind === 'element' && child.localName === 'color',
-    );
-    if (fill === undefined || fill.kind !== 'element') return undefined;
-    const value = fill.attributes.find((attribute) => attribute.localName === 'val')?.value;
-    return value === undefined || value === 'auto' ? undefined : `#${value.toLowerCase()}`;
-  };
-
   let paintedWith = '';
 
   const paint = (fresh = false): void => {
@@ -453,15 +437,13 @@ export const createEditor = (
     if (active === undefined) return;
     const previous = renderedDocument;
     const provider = options.render?.imageProvider ?? defaultImageProvider;
-    const documentBackground = pageBackgroundOf(model);
     const ariaLabel = options.render?.ariaLabel ?? settings.ui.ariaLabel ?? settings.document.docId;
-    const signature = JSON.stringify([documentBackground, viewMode, ariaLabel]);
+    const signature = JSON.stringify([viewMode, ariaLabel]);
     if (!fresh && previous?.update !== undefined && signature === paintedWith) {
       previous.update(active.layout);
     } else {
       renderedDocument = renderDocument(active.layout, rendered, {
         ...options.render,
-        ...(documentBackground === undefined ? {} : { pageBackground: documentBackground }),
         ...(provider === undefined ? {} : { imageProvider: provider }),
         zoom,
         viewMode,
@@ -644,6 +626,7 @@ export const createEditor = (
         anchor: entry.selectionBefore.anchor,
         focus: entry.selectionBefore.focus,
         affinity: entry.selectionBefore.affinity,
+        page: entry.selectionBefore.page,
       };
     },
     redo: (): HistoryOutcome | undefined => {
@@ -654,6 +637,7 @@ export const createEditor = (
         anchor: entry.selectionAfter.anchor,
         focus: entry.selectionAfter.focus,
         affinity: entry.selectionAfter.affinity,
+        page: entry.selectionAfter.page,
       };
     },
     canUndo: () => history.canUndo(),
@@ -757,7 +741,7 @@ export const createEditor = (
     after: EditSelection,
   ): string | undefined => {
     if (!COALESCING_COMMANDS.includes(commandId)) return undefined;
-    if (commandId !== INSERT_TEXT) return commandId;
+    if (commandId !== INSERT_TEXT) return `${commandId}:${String(typingGroup)}`;
     const target = active.resolve(after.focus);
     if (target !== undefined && target.offset > 1) {
       const typed = active.textOf({
@@ -783,8 +767,9 @@ export const createEditor = (
     const continuous =
       top !== undefined &&
       (top.selectionAfter.focus as number) === (active.selectionBefore.anchor as number);
-    const requested = info.coalesceKey ?? coalesceKeyOf(activeSession, info.commandId, selectionAfter);
-    const key = continuous || top === undefined ? requested : undefined;
+    if (!continuous) typingGroup += 1;
+    const requested = coalesceKeyOf(activeSession, info.commandId, selectionAfter);
+    const key = info.coalesceKey ?? requested;
     const entry: HistoryEntryInit = {
       label: info.label,
       undo: () => {
@@ -919,10 +904,10 @@ export const createEditor = (
       }
       pending = undefined;
       if (resolved !== undefined) {
-        const kept = snapToUnits(
+        const kept = keepOnPage(
           activeSession,
-          keepInStory(activeSession, resolved),
-          previousSelection.focus,
+          snapToUnits(activeSession, keepInStory(activeSession, resolved), previousSelection.focus),
+          previousSelection.page,
         );
         resolved = kept;
         selection = kept;

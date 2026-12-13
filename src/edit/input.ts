@@ -6,6 +6,7 @@ import { MP_PER_POINT, fromCssPx, mp, toCssPx } from '../units/index.js';
 import { ATTR } from '../render/dom.js';
 import type { PagePoint } from './caret.js';
 import { safeLink } from './link.js';
+import { regionStateOf } from './page/regions.js';
 import type { ClipboardDataLike } from './clipboard/transfer.js';
 import { imageArgsOf, imageFilesOf } from './image-file.js';
 import { listKindAt } from './list.js';
@@ -91,6 +92,12 @@ const scrollable = (owner: Document, from: HTMLElement): HTMLElement | undefined
   }
   return undefined;
 };
+
+const REGION_RULES = `
+[data-docier-region="header"] .docier-page > :not(.docier-header, .docier-overlay),
+[data-docier-region="footer"] .docier-page > :not(.docier-footer, .docier-overlay) { opacity: 0.42; }
+@media print { .docier-page > * { opacity: 1 !important; } }
+`;
 
 export const attachInput = (host: InputHost): InputHandle => {
   const owner = host.root.ownerDocument;
@@ -183,7 +190,19 @@ export const attachInput = (host: InputHost): InputHandle => {
     width: '1px',
     'background-color': 'var(--docier-accent, #1a73e8)',
   });
+  const regionEdge = owner.createElement('div');
+  regionEdge.className = 'docier-region-edge';
+  styleOf(regionEdge, {
+    position: 'absolute',
+    display: 'none',
+    height: '0',
+    'border-top': '1px dashed var(--docier-accent, #1a73e8)',
+  });
+  const regionStyle = owner.createElement('style');
+  regionStyle.textContent = REGION_RULES;
   overlay.append(
+    regionStyle,
+    regionEdge,
     selectionLayer,
     composing,
     caret.element,
@@ -373,8 +392,24 @@ export const attachInput = (host: InputHost): InputHandle => {
   };
 
   const markStory = (): void => {
-    const kind = host.session?.index.storyAt(host.selection.anchor)?.kind ?? 'body';
+    const { session } = host;
+    const kind = session?.index.storyAt(host.selection.anchor)?.kind ?? 'body';
     host.root.setAttribute('data-docier-region', kind);
+    const region = session === undefined ? undefined : regionStateOf(session, host.selection);
+    const page = region === undefined ? undefined : geometry.page(region.page);
+    if (region === undefined || page === undefined) {
+      regionEdge.style.display = 'none';
+      return;
+    }
+    const { contentBox, page: sheet } = page.fragment;
+    const edge = region.kind === 'header' ? contentBox.y : mp(contentBox.y + contentBox.height);
+    const at = geometry.place(page, sheet.x, edge);
+    styleOf(regionEdge, {
+      display: 'block',
+      left: px(page.left),
+      top: px(at.top),
+      width: px(page.width),
+    });
   };
 
   const refresh = (): void => {

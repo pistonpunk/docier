@@ -36,26 +36,18 @@ const collectBlockGlyphs = (
   fonts: FontRegistry,
   images: ImageRegistry,
 ): void => {
-  {
-    {
-      for (const line of block.lines) {
-        for (const run of line.runs) {
-          const paint = result.paint[run.paint];
-          if (paint === undefined || paint.hidden) continue;
-          const slot = fonts.slotFor(paint);
-          if (slot === undefined) continue;
-          for (const atom of line.atoms) {
-            if (atom.source.start < run.source.start || atom.source.end > run.source.end) continue;
-            const object = atom.object;
-            if (object !== undefined) {
-              if (images.nameFor(object.relationshipId) === undefined) {
-                slot.record(missingImageLabel(object.relationshipId));
-              }
-              continue;
-            }
-            if (atom.text === '') continue;
-            slot.record(atom.text);
-          }
+  for (const line of block.lines) {
+    for (const run of line.runs) {
+      const paint = result.paint[run.paint];
+      const slot = paint === undefined || paint.hidden ? undefined : fonts.slotFor(paint);
+      if (slot === undefined) continue;
+      if (run.text !== '') slot.record(run.text);
+      for (const atom of line.atoms) {
+        if (atom.source.start < run.source.start || atom.source.end > run.source.end) continue;
+        const { object } = atom;
+        if (object === undefined) slot.record(atom.text);
+        else if (images.nameFor(object.relationshipId) === undefined) {
+          slot.record(missingImageLabel(object.relationshipId));
         }
       }
     }
@@ -65,15 +57,11 @@ const collectBlockGlyphs = (
 const collectGlyphs = (result: LayoutResult, fonts: FontRegistry, images: ImageRegistry): void => {
   for (const page of result.pages) {
     for (const block of blocksOfPage(page)) collectBlockGlyphs(block, result, fonts, images);
-    // a line number is painted from the layout's own mark, not from a run, so its
-    // glyphs are collected here rather than from a block
     for (const mark of page.lineNumbers) {
       const paint = result.paint[mark.paint];
       if (paint === undefined || paint.hidden) continue;
       fonts.slotFor(paint)?.record(String(mark.number));
     }
-    // the text of a shape or text box is laid out beside the page, so its glyphs
-    // have to be collected from where it is kept rather than from the blocks
     for (const blocks of result.objectText.values()) {
       for (const block of blocks) collectBlockGlyphs(block, result, fonts, images);
     }

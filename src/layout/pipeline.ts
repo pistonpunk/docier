@@ -8,10 +8,13 @@ import { SINGLE_LINE_MULTIPLE, autoSpacing, createDeterministicMeasurer } from '
 import { ingest } from './ingest.js';
 import { themeResolutionOf } from './theme-resolution.js';
 import type { IngestedTable } from './table-ingest.js';
+import { formatCounter } from './numbering.js';
 import type { Section } from './sections.js';
 import type { DocumentGrid } from './sections.js';
 import {
   buildSections,
+  pageBackgroundOf,
+  pageBorderBoxOf,
   columnBoxesOf,
   pageVariantOf,
   sectionOfBlock,
@@ -38,6 +41,7 @@ import type {
   LayoutDiagnostic,
   LayoutResult,
   Rect,
+  TableFragment,
 } from './types.js';
 import type { HeaderFooterSlot, RegionLayout } from './header-footer.js';
 import { HEADER_FOOTER_VARIANTS, layoutCachedRegion, layoutRegion, resolveHeaderFooterPlan, storyLayoutOf } from './header-footer.js';
@@ -88,6 +92,29 @@ const placeBlocks = (
   });
   return { blocks: placed, nextLineId: next };
 };
+
+const shifted = (box: Rect, dy: Mp): Rect => ({ ...box, y: mp(box.y + dy) });
+
+const placeTables = (
+  tables: readonly TableFragment[],
+  dy: Mp,
+  page: number,
+): readonly TableFragment[] =>
+  tables.map((table) => ({
+    ...table,
+    box: shifted(table.box, dy),
+    rows: table.rows.map((row) => ({
+      ...row,
+      page,
+      box: shifted(row.box, dy),
+      cells: row.cells.map((cell) => ({
+        ...cell,
+        box: shifted(cell.box, dy),
+        contentBox: shifted(cell.contentBox, dy),
+        clip: cell.clip === undefined ? undefined : shifted(cell.clip, dy),
+      })),
+    })),
+  }));
 
 const dedupe = (diagnostics: readonly LayoutDiagnostic[]): readonly LayoutDiagnostic[] => {
   const seen = new Set<string>();
@@ -226,6 +253,7 @@ export const layoutDocument = (
     hash.field(section.headerDistance);
     hash.field(section.footerDistance);
   }
+  hash.field(pageBackgroundOf(model));
   for (const block of ingested.blocks) hash.field(block.kind);
 
   const prepared: readonly PreparedParagraph[] = prepareParagraphs(ingested.paragraphs, {
@@ -334,14 +362,14 @@ export const layoutDocument = (
   if (
     prepared.some((entry) =>
       entry.paragraph.format.tabStops.some(
-        (stop) => stop.alignment === 'bar' || stop.alignment === 'clear',
+        (stop) => stop.alignment === 'bar',
       ),
     )
   ) {
     diagnostics.push({
       code: 'tabStopsPartial',
       severity: 'info',
-      message: 'a bar tab stop and a cleared tab stop are not applied by this slice',
+      message: 'a bar tab stop is not drawn',
       docPos: undefined,
     });
   }
@@ -427,7 +455,7 @@ export const layoutDocument = (
       distance,
       box: rectOf(section.contentBox.x, y, section.contentBox.width, layout.height),
       blocks: placed.blocks,
-      tables: layout.tables,
+      tables: placeTables(layout.tables, y, page),
     };
     regionCache.set(key, fragment);
     return fragment;
@@ -547,17 +575,21 @@ export const layoutDocument = (
     }
     const byPage = new Map<number, PageHeaderFooter>();
     const reserves = new Map<string, RegionReserve>();
+    let number = 0;
     for (const page of paginated.pages) {
       const section = sections[page.section];
       if (section === undefined) continue;
+      const opens = firstPageOfSection.get(page.section) === page.index;
+      number = (opens ? section.pageNumberStart : undefined) ?? number + 1;
       const variant = pageVariantOf(
         section,
         page.kind,
-        firstPageOfSection.get(page.section) === page.index,
+        opens,
         evenAndOddHeaders,
       );
       const values: PageFieldValues = {
-        page: page.index + 1,
+        page: number,
+        pageLabel: formatCounter(section.pageNumberFormat ?? 'decimal', number),
         pages: paginated.pages.length,
         section: section.index + 1,
         sectionPages: sectionPageCounts.get(page.section) ?? 1,
@@ -962,6 +994,8 @@ export const layoutDocument = (
     storyId: options.storyId ?? model.body().id,
     marks: showMarks,
     pageBorders: sectionPageBorders(),
+    pageBorderBoxes: new Map(sections.map((section) => [section.index, pageBorderBoxOf(section)])),
+    background: pageBackgroundOf(model),
     columnBoxes: sectionColumnBoxes(),
     lineNumbering: new Map(sections.map((section) => [section.index, section.lineNumbering])),
     verticalAlignment: new Map(sections.map((section) => [section.index, section.verticalAlignment])),

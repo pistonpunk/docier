@@ -117,7 +117,7 @@ describe('page and section commands', () => {
   });
 
   it('applies the whole ribbon margin preset at once', async () => {
-    const handle = await editorOf(FIXTURE);
+    const handle = await a4Editor();
     await run(handle, 'doc.setMargins', {
       topTwips: 1440,
       rightTwips: 2880,
@@ -130,7 +130,7 @@ describe('page and section commands', () => {
     ]);
 
     await run(handle, 'history.undo');
-    expect(sectionOf(handle).margins.left).toBe(1000);
+    expect(sectionOf(handle).margins.left).toBe(1417);
   });
 
   it('reports an unchanged margin as noop instead of recording history', async () => {
@@ -269,8 +269,9 @@ describe('the page colour', () => {
     expect(result.status).toBe('ok');
 
     const xml = rootOf(handle);
-    expect(xml).toContain('<w:background><w:color w:val="FFF2CC"/></w:background>');
+    expect(xml).toContain('<w:background w:color="FFF2CC"/>');
     expect(xml.indexOf('<w:background')).toBeLessThan(xml.indexOf('<w:body'));
+    expect(handle.document!.settings?.displayBackgroundShape).toBe(true);
   });
 
   it('paints it as the page background', async () => {

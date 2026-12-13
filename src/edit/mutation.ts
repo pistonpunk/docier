@@ -1,3 +1,4 @@
+import { dissolveBreak } from './page/section-model.js';
 import type { XmlElement, XmlNode } from '../ooxml/xml/index.js';
 import { cloneNode, insertChild, indexOfChild } from '../ooxml/xml/tree.js';
 import type { DocumentModel } from '../model/index.js';
@@ -804,6 +805,7 @@ export const joinParagraphInto = (
   paragraph: XmlElement,
 ): boolean => {
   if (paragraph.parent === undefined) return false;
+  dissolveBreak(model, previous);
   const carried = paragraph.children.filter(
     (child) => !(child.kind === 'element' && isWElement(child, PARAGRAPH_PROPERTY_LOCAL_NAME)),
   );

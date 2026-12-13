@@ -1,3 +1,4 @@
+import { mp } from '../units/index.js';
 import type { LayoutResult, PageFragment } from '../layout/index.js';
 import type {
   DocumentRenderer,
@@ -151,8 +152,9 @@ const paintDefault = (
     const next: PaintedSheet[] = [];
     let layerWidth = 0;
     let layerBottom = 0;
+    const widest = result.pages.reduce((width, page) => Math.max(width, page.page.width), 0);
     result.pages.forEach((page, index) => {
-      const left = scale.px(page.origin.x);
+      const left = scale.px(mp(page.origin.x + Math.round((widest - page.page.width) / 2)));
       const top = scale.px(page.origin.y) + gapPx * index;
       const previous = sheets[index];
       let element: HTMLElement;

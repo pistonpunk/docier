@@ -12,6 +12,7 @@ export const MARK_GLYPHS: Readonly<Record<LineMarkKind, string>> = {
   space: '·',
   tab: '→',
   break: '↵',
+  pageBreak: '',
 };
 
 export const MARK_COLOUR = 'var(--docier-mark, #7a7a7a)';
@@ -48,6 +49,14 @@ export const paintMarks = (parent: HTMLElement, input: MarkPaintInput): void => 
       'line-height': formatPx(scale.px(mp(line.lineHeight))),
       'pointer-events': 'none',
     });
+    if (mark.kind === 'pageBreak') {
+      applyStyle(node, {
+        'background-image': `linear-gradient(to right, ${MARK_COLOUR} 60%, transparent 0)`,
+        'background-size': '8px 1px',
+        'background-repeat': 'repeat-x',
+        'background-position': 'left center',
+      });
+    }
     parent.appendChild(node);
   }
 };

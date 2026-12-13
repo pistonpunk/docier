@@ -27,7 +27,24 @@ export const isPaintedAtom = (atom: AtomPlacement): boolean =>
 const inRun = (atom: AtomPlacement, run: LineRun): boolean =>
   atom.source.start >= run.source.start && atom.source.end <= run.source.end;
 
+const markerOf = (run: LineRun): AtomPlacement | undefined =>
+  run.text === '' || run.source.start !== run.source.end
+    ? undefined
+    : {
+        atomId: -1,
+        kind: 'symbol',
+        paint: run.paint,
+        x: run.x,
+        width: run.width,
+        size: mp(0),
+        object: undefined,
+        text: run.text,
+        source: run.source,
+        level: 0,
+      };
+
 export const segmentsOf = (line: LineFragment, run: LineRun): readonly Segment[] => {
+  if (markerOf(run) !== undefined) return [{ x: run.x, width: run.width }];
   const segments: Segment[] = [];
   let start: Mp | undefined;
   let end: Mp | undefined;
@@ -50,6 +67,8 @@ export const atomsOfSegment = (
   run: LineRun,
   segment: Segment,
 ): readonly AtomPlacement[] => {
+  const marker = markerOf(run);
+  if (marker !== undefined) return [marker];
   const end = mp(segment.x + segment.width);
   const atoms: AtomPlacement[] = [];
   for (const atom of line.atoms) {
@@ -84,10 +103,6 @@ const band = (
   height: heightPt,
 });
 
-// the order an atom's glyphs are drawn in: a right to left atom reads from the
-// right, but a left to right word inside it keeps its own order, and a number
-// takes the direction of the letters written before it. The plan's glyphs are
-// in written order, so they are regrouped by cluster and laid out again.
 const drawnOrder = (
   plan: AdvancePlan,
   text: string,
@@ -150,7 +165,7 @@ export const paintRun = (run: LineRun, paint: RunPaint, context: RunPaintContext
       const plan = planAdvance(
         atom.text,
         atom.width,
-        atom.size,
+        atom.atomId < 0 ? paint.size : atom.size,
         slot.unitsPerEm,
         paint.characterScale,
         paint.characterSpacing,

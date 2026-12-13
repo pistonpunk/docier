@@ -3,6 +3,7 @@ import { collectRuns } from '../model/index.js';
 
 export interface PageFieldValues {
   readonly page: number;
+  readonly pageLabel?: string | undefined;
   readonly pages: number;
   readonly section: number;
   readonly sectionPages: number;
@@ -24,7 +25,7 @@ export const pageFieldTypeOf = (type: string | undefined): PageFieldType | undef
 export const pageFieldText = (type: PageFieldType, values: PageFieldValues): string => {
   switch (type) {
     case 'PAGE':
-      return String(values.page);
+      return values.pageLabel ?? String(values.page);
     case 'NUMPAGES':
       return String(values.pages);
     case 'SECTION':

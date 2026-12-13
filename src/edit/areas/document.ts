@@ -98,13 +98,11 @@ const pageBackgroundSpec: AreaSpec<PageBackgroundArgs> = {
       if (color === 'none') return;
       const background = createWElement(root, 'background');
       background.parent = root;
-      const fill = createWElement(background, 'color');
-      setWAttr(fill, 'val', color.toUpperCase());
-      fill.parent = background;
-      background.children.push(fill);
+      setWAttr(background, 'color', color.toUpperCase());
       root.children.unshift(background);
     });
     if (!changed) return false;
+    if (color !== 'none') host.session.model.ensureSettings().displayBackgroundShape = true;
     host.session.relayout();
     return true;
   },

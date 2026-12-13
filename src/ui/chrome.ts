@@ -1,8 +1,8 @@
+import { pageBackgroundOf } from '../layout/index.js';
 import type { EditorHandle } from '../api/editor.js';
 import type { ChromeMode, CommandDescriptor, Disposable, Unsubscribe } from '../api/types.js';
 import {
   marksAt,
-  pageBackgroundAt,
 } from '../edit/index.js';
 import { toCssPx, mp } from '../units/index.js';
 import { createContextMenus } from './context-menu.js';
@@ -303,7 +303,7 @@ export const mountChrome = (handle: EditorHandle, options?: ChromeOptions): Chro
         const model = handle.document;
         const readColour = (): string | undefined => {
           if (session === undefined || model === undefined) return undefined;
-          if (command === SET_PAGE_BACKGROUND_COMMAND) return pageBackgroundAt(model);
+          if (command === SET_PAGE_BACKGROUND_COMMAND) return pageBackgroundOf(model);
           const marks = marksAt(model, session, handle.selection.focus);
           if (marks === undefined) return undefined;
           return command === SET_HIGHLIGHT_COMMAND ? marks.highlight : marks.color;
@@ -400,8 +400,6 @@ export const mountChrome = (handle: EditorHandle, options?: ChromeOptions): Chro
         const requested = String(args?.dialog ?? '');
         const name = dialogNameFor(requested);
         if (name === undefined) {
-          // the raw identifier is what was asked for, and it is not what a reader
-          // should be shown: wordCount is the Word Count dialog
           const labelKey = dialogLabelKeyFor(requested);
           setMessage(
             i18n.text('ui.dialog.notImplemented', {

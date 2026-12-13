@@ -239,6 +239,47 @@ const lineSpacingSpec: AreaSpec<LineSpacingArgs> = {
   },
 };
 
+export interface ParagraphFlowArgs {
+  readonly keepNext?: boolean | undefined;
+  readonly keepLines?: boolean | undefined;
+  readonly pageBreakBefore?: boolean | undefined;
+  readonly widowControl?: boolean | undefined;
+  readonly contextualSpacing?: boolean | undefined;
+}
+
+const FLOW_KEYS = [
+  'keepNext',
+  'keepLines',
+  'pageBreakBefore',
+  'widowControl',
+  'contextualSpacing',
+] as const;
+
+const flowSpec: AreaSpec<ParagraphFlowArgs> = {
+  id: 'docier.command.format.setParagraphFlow',
+  label: 'Paragraph flow',
+  category: 'format',
+  permissions: ['format'],
+  enabledIn: (_host, args) => FLOW_KEYS.some((key) => args?.[key] !== undefined),
+  reason: () => NEEDS_VALUE,
+  run: (host, args) => {
+    const { model } = host.session;
+    return forEachSlot(host, (slot) => {
+      const properties = ParagraphProperties.inOwner(slot.element);
+      const resolved = model.resolveParagraphProperties(Paragraph.of(model.context, slot.element));
+      let changed = false;
+      for (const key of FLOW_KEYS) {
+        const wanted = args[key];
+        const current = resolved.boolean(key) ?? key === 'widowControl';
+        if (wanted === undefined || wanted === current) continue;
+        properties[key] = wanted;
+        changed = true;
+      }
+      return changed;
+    });
+  },
+};
+
 const sameStop = (stop: TabStop, position: number, alignment: string, leader: string | undefined): boolean =>
   (stop.position as number) === position &&
   stop.alignment === alignment &&
@@ -401,6 +442,7 @@ export const paragraphCommands = (host: AreaHost): readonly CommandDefinition<ne
   areaCommand<SpacingArgs>(host, spacingSpec('docier.command.format.setSpaceBefore', 'Space before', true)),
   areaCommand<SpacingArgs>(host, spacingSpec('docier.command.format.setSpaceAfter', 'Space after', false)),
   areaCommand<LineSpacingArgs>(host, lineSpacingSpec),
+  areaCommand<ParagraphFlowArgs>(host, flowSpec),
   areaCommand<TabArgs>(host, tabsSpec),
   areaCommand<Record<string, never>>(
     host,

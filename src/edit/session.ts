@@ -1,4 +1,5 @@
 import type { RevisionEvent, RevisionMark } from './mutation.js';
+import { dissolveBreak } from './page/section-model.js';
 import { wrapRangeAsRevision } from './mutation.js';
 import type { CellRef, DocPos, DocRange, LayoutResult, StoryId } from '../layout/index.js';
 import { docPos, layoutDocument } from '../layout/index.js';
@@ -31,7 +32,6 @@ import {
   insertTabAt,
   insertTextAt,
   joinParagraphInto,
-  keepSection,
   paragraphLength,
   paragraphTextOf,
   setParagraphProperties,
@@ -74,6 +74,7 @@ export interface ThemeSnapshot {
 export interface RegionSnapshot {
   readonly partName: string;
   readonly root: XmlElement;
+  readonly relationships: readonly Relationship[];
 }
 
 export type AdoptedPart = 'header' | 'footer' | 'comments' | 'footnotes' | 'endnotes';
@@ -101,6 +102,7 @@ export interface EditSnapshot {
   readonly numbering: NumberingSnapshot;
   readonly styles: StylesSnapshot;
   readonly theme: ThemeSnapshot;
+  readonly settings: XmlElement | undefined;
   readonly background: BackgroundSnapshot;
   readonly regions: readonly RegionSnapshot[];
   readonly media: readonly MediaSnapshot[];
@@ -232,6 +234,18 @@ const restoreTheme = (
   return true;
 };
 
+const cloneOf = (element: XmlElement | undefined): XmlElement | undefined =>
+  element === undefined ? undefined : cloneElement(element);
+
+const restoreSettings = (model: DocumentModel, snapshot: XmlElement | undefined): void => {
+  const live = model.settings?.element;
+  if (live === undefined) return;
+  const wanted = snapshot === undefined ? [] : cloneElement(snapshot).children;
+  for (const child of live.children) child.parent = undefined;
+  live.children = [...wanted];
+  for (const child of live.children) child.parent = live;
+};
+
 const backgroundElementOf = (model: DocumentModel): XmlElement | undefined => {
   const root = model.body().element.parent;
   if (root === undefined) return undefined;
@@ -337,6 +351,7 @@ const captureRegions = (model: DocumentModel): readonly RegionSnapshot[] =>
   adoptedStoriesOf(model).map((story) => ({
     partName: story.partName,
     root: cloneElement(story.element),
+    relationships: [...relationshipsOf(model, story.partName)],
   }));
 
 const adoptedPartNamesOf = (model: DocumentModel): readonly string[] =>
@@ -413,20 +428,22 @@ const restoreRegions = (model: DocumentModel, snapshot: readonly RegionSnapshot[
   return changed;
 };
 
-const relationshipsOf = (model: DocumentModel): readonly Relationship[] =>
-  model.package.getRelationships(model.package.mainDocumentPartName);
+const relationshipsOf = (
+  model: DocumentModel,
+  partName: string = model.package.mainDocumentPartName,
+): readonly Relationship[] => model.package.getRelationships(partName);
 
 const restoreRelationships = (
   model: DocumentModel,
   before: readonly Relationship[],
+  partName: string = model.package.mainDocumentPartName,
 ): void => {
   const graph = model.package.relationships;
-  const partName = model.package.mainDocumentPartName;
   const wanted = new Set(before.map((relationship) => relationship.id));
-  for (const relationship of relationshipsOf(model)) {
+  for (const relationship of relationshipsOf(model, partName)) {
     if (!wanted.has(relationship.id)) graph.removeRelationship(partName, relationship.id);
   }
-  const present = new Set(relationshipsOf(model).map((relationship) => relationship.id));
+  const present = new Set(relationshipsOf(model, partName).map((relationship) => relationship.id));
   for (const relationship of before) {
     if (present.has(relationship.id)) continue;
     graph.addRelationship(partName, {
@@ -872,7 +889,7 @@ export const createEditSession = (
                 const element = slot.element;
                 const parent = element.parent;
                 if (parent === undefined) continue;
-                keepSection(first.slot.element, element);
+                dissolveBreak(model, element);
                 parent.children = parent.children.filter((child) => child !== element);
                 element.parent = undefined;
               }
@@ -939,6 +956,7 @@ export const createEditSession = (
       numbering: numberedCapture(),
       styles: { root: shadowOf(model.styles?.element) },
       theme: { root: shadowOf(model.theme?.element) },
+      settings: cloneOf(model.settings?.element),
       background: captureBackground(model),
       regions: capturedRegions(),
       media: capturedMedia(model),
@@ -947,7 +965,12 @@ export const createEditSession = (
       restoreBody(model, shadows, snapshot.body);
       if (restoreRegionParts(model, snapshot.regions)) regionsStale = true;
       restoreRelationships(model, snapshot.relationships);
+      for (const region of snapshot.regions) {
+        if (model.package.getPart(region.partName) === undefined) continue;
+        restoreRelationships(model, region.relationships, region.partName);
+      }
       restoreMedia(model, snapshot.media);
+      restoreSettings(model, snapshot.settings);
       restoreStyles(model, snapshot.styles, shadows);
       restoreTheme(model, snapshot.theme, shadows);
       restoreBackground(model, snapshot.background);

@@ -1,7 +1,7 @@
 import type { Mp } from '../units/index.js';
 import { mp, twip, twipToMp } from '../units/index.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
-import type { SectionBreakType, SectionProperties } from '../model/index.js';
+import type { DocumentModel, SectionBreakType, SectionProperties } from '../model/index.js';
 import {
   DEFAULT_FOOTER_DISTANCE,
   DEFAULT_GUTTER,
@@ -37,6 +37,8 @@ export interface Section {
   readonly lineNumbering: LineNumbering | undefined;
   readonly verticalAlignment: SectionVerticalAlignment;
   readonly documentGrid: DocumentGrid | undefined;
+  readonly pageNumberStart: number | undefined;
+  readonly pageNumberFormat: string | undefined;
   readonly propertiesElement: XmlElement | undefined;
 }
 
@@ -225,6 +227,8 @@ export const buildSections = (
       documentGrid: documentGridOf(properties),
       columnCount: properties?.columnCount ?? 1,
       columnSpace: twipToMp(properties?.columnSpacing ?? twip(DEFAULT_COLUMN_SPACE)),
+      pageNumberStart: properties?.pageNumberStart,
+      pageNumberFormat: properties?.pageNumberFormat,
       propertiesElement: element,
     });
     firstBlock += group.length;
@@ -248,3 +252,34 @@ export const sectionOfBlock = (
 
 export const geometryChanged = (a: Section, b: Section): boolean =>
   a.pageWidth !== b.pageWidth || a.pageHeight !== b.pageHeight;
+
+const BORDER_SPACE_POINTS = 24;
+
+export const pageBorderBoxOf = (section: Section): Rect => {
+  const { propertiesElement, page, contentBox } = section;
+  if (propertiesElement === undefined) return page;
+  const { borders } = SectionPropertiesClass.of(propertiesElement);
+  const fromPage = borders.element?.attributes.some(
+    (attribute) => attribute.localName === 'offsetFrom' && attribute.value === 'page',
+  );
+  const gap = (side: 'top' | 'right' | 'bottom' | 'left'): number =>
+    (borders.side(side).space ?? (fromPage === true ? BORDER_SPACE_POINTS : 1)) * 1000;
+  const box = fromPage === true ? page : contentBox;
+  const sign = fromPage === true ? 1 : -1;
+  const left = box.x + sign * gap('left');
+  const top = box.y + sign * gap('top');
+  return {
+    x: mp(left),
+    y: mp(top),
+    width: mp(Math.max(0, box.x + box.width - sign * gap('right') - left)),
+    height: mp(Math.max(0, box.y + box.height - sign * gap('bottom') - top)),
+  };
+};
+
+export const pageBackgroundOf = (model: DocumentModel): string | undefined => {
+  const element = model.body().element.parent?.children.find(
+    (child): child is XmlElement => child.kind === 'element' && child.localName === 'background',
+  );
+  const color = element?.attributes.find((attribute) => attribute.localName === 'color')?.value;
+  return color !== undefined && /^[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : undefined;
+};

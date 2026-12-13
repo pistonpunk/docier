@@ -39,9 +39,10 @@ import {
 } from './selection.js';
 import type { EditSession, ParagraphSlot } from './session.js';
 import { listKindAt, listLevelOf, removeList, setListLevel } from './list.js';
-import { ParagraphProperties } from '../model/index.js';
+import { ParagraphProperties, childElements, isWElement, wAttr } from '../model/index.js';
+import type { XmlElement } from '../ooxml/xml/index.js';
 import { twip } from '../units/index.js';
-import { keepSection } from './mutation.js';
+import { dissolveBreak } from './page/section-model.js';
 import { removeSelected } from './removal.js';
 import { cellTrailOf, scopeOf, selectedRanges, slotsWithin, tableBlockOf } from './scope.js';
 
@@ -183,6 +184,26 @@ export const insertBreak = (
   kind: 'line' | 'page' | 'column',
 ): ActionResult => insertOne(host, (session, at) => session.insertBreak(at, kind), true);
 
+export const insertPageBreak = (host: EditActionHost): ActionResult => {
+  if (!host.editable) return NO_CHANGE;
+  const { session } = host;
+  const opening = openingOf(host);
+  if (opening === undefined) return NO_CHANGE;
+  const { at } = opening;
+  if (!session.insertBreak({ start: at, end: at }, 'page')) return NO_CHANGE;
+  session.relayout();
+  if (!session.splitAt(docPos(at + 1))) return NO_CHANGE;
+  return afterEdit(session, at, docPos(at + 2), true);
+};
+
+const endsWithPageBreak = (element: XmlElement): boolean => {
+  const last = childElements(element)
+    .filter((child) => !isWElement(child, 'pPr') && !isWElement(child, 'rPr'))
+    .at(-1);
+  if (last === undefined) return false;
+  return isWElement(last, 'br') ? wAttr(last, 'type') === 'page' : endsWithPageBreak(last);
+};
+
 export const deleteSelection = (
   host: EditActionHost,
   mode: 'content' | 'structure' = 'content',
@@ -252,8 +273,7 @@ const dropParagraph = (session: EditSession, slot: ParagraphSlot): void => {
   const element = slot.element;
   const parent = element.parent;
   if (parent === undefined) return;
-  const next = session.slots()[slot.index + 1];
-  if (next !== undefined) keepSection(next.element, element);
+  dissolveBreak(session.model, element);
   parent.children = parent.children.filter((child) => child !== element);
   element.parent = undefined;
   session.model.context.forgetSubtree(parent);
@@ -291,9 +311,18 @@ const joinBackward = (host: EditActionHost, slot: ParagraphSlot): ActionResult =
     return selectTableAt(session, neighbour.slot, cellTrailOf(slot.element).length);
   }
   const previous = neighbour.slot;
-  if (previous.length === 0) {
+  const broken = endsWithPageBreak(previous.element);
+  if (previous.length === (broken ? 1 : 0)) {
     dropParagraph(session, previous);
     return restyled(session, previous, previous.start);
+  }
+  if (broken) {
+    const at = docPos(previous.textEnd - 1);
+    session.deleteRange({ start: at, end: previous.textEnd });
+    session.relayout();
+    const current = session.slots().find((entry) => entry.element === slot.element);
+    if (current === undefined || !session.joinWithPrevious(current.start)) return NO_CHANGE;
+    return restyled(session, previous, at);
   }
   if (!session.joinWithPrevious(slot.start)) return NO_CHANGE;
   return rangeAction(

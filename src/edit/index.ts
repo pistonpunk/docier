@@ -28,7 +28,7 @@ export {
 export type { InputHandle, InputHost } from './input.js';
 export { attachInput } from './input.js';
 export type { MarkState, ParagraphMarks, RunMarks } from './inspect.js';
-export { marksAt, marksFrom, pageBackgroundAt, paragraphMarksAt } from './inspect.js';
+export { marksAt, marksFrom, paragraphMarksAt } from './inspect.js';
 export type { PictureState } from './picture/target.js';
 export { pictureStateOf } from './picture/target.js';
 export type { PictureAlign, PictureWrap } from './picture/drawing.js';

@@ -149,7 +149,7 @@ export type {
   IngestedRun,
   IngestOptions,
 } from './ingest.js';
-export { MAX_DOC_POS, ingest, ingestParagraph, paragraphDecorationOf } from './ingest.js';
+export { MAX_DOC_POS, ingest, ingestParagraph } from './ingest.js';
 
 export type { LineRef, IndexInput } from './indices.js';
 export { buildIndices } from './indices.js';
@@ -280,6 +280,7 @@ export {
   buildSections,
   contentBoxFor,
   geometryChanged,
+  pageBackgroundOf,
   pageVariantOf,
   sectionOfBlock,
   withContentBoxes,

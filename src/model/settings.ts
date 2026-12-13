@@ -86,6 +86,10 @@ export class SettingsPart {
     return this.readFlag('displayBackgroundShape', false);
   }
 
+  set displayBackgroundShape(to: boolean) {
+    this.writeFlag('displayBackgroundShape', to);
+  }
+
   get useFELayout(): boolean {
     return this.readFlag('useFELayout', true);
   }

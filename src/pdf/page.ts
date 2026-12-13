@@ -39,7 +39,7 @@ import { paintRun } from './runs.js';
 import { glyphsOf } from './fonts/advance.js';
 import type { FontRegistry, FontSlot } from './fonts/registry.js';
 import type { ImageRegistry } from './images/registry.js';
-import { rgbOfHex } from './color.js';
+import { rgbOfHex, textRgb } from './color.js';
 import { unitsOf } from './fonts/advance.js';
 import type { PdfLoss } from './types.js';
 
@@ -185,7 +185,6 @@ const paintObject = (
     };
     for (const block of text) paintBlock(block, inner, context);
   }
-  // a grouped shape draws its children inside its own box
   const area = objectBoxOf(line, run, atom);
   for (const child of object.children) {
     const name = context.images.nameFor(child.relationshipId);
@@ -209,7 +208,6 @@ const paintObject = (
     context.content.drawImage(name, childBox.a, childBox.b, childBox.c, childBox.d, childBox.e, childBox.f);
   }
   const id = object.relationshipId;
-  // a group is drawn by its children, so it is not a picture that failed to load
   if (object.children.length > 0 && id === undefined) return;
   const name = context.images.nameFor(id);
   if (name === undefined) {
@@ -304,8 +302,6 @@ const paintCell = (
     context.content.restore();
     return;
   }
-  // a rotated cell is centred on the cell and then turned about its own centre:
-  // three plain transforms, move to the centre, turn, move back
   const centreX = (clip.x as number) + (clip.width as number) / 2;
   const centreY = (clip.y as number) + (clip.height as number) / 2;
   const originX = centreX - (union.width as number) / 2;
@@ -481,7 +477,7 @@ const paintLineNumbers = (
     const right = pdfX(frame, mark.x);
     const baseline = pdfBaseline(frame, mark.baselineY);
     context.content.save();
-    context.content.fillRgb(rgbOfHex(paint.color ?? '000000'));
+    context.content.fillRgb(textRgb(paint.color));
     context.content.beginText();
     context.content.setFont(slot.name, size);
     context.content.setTextAt(right - width, baseline);
@@ -494,9 +490,15 @@ const paintLineNumbers = (
 
 export const paintPage = (page: PageFragment, context: PagePaintContext): void => {
   const frame = pdfFrame(page);
+  if (page.background !== undefined) {
+    context.content.save();
+    context.content.fillRgb(rgbOfHex(`#${page.background}`));
+    context.content.fillRect(pdfRect(frame, page.page));
+    context.content.restore();
+  }
   paintFloats(page, context, true);
   if (hasBorders(page.pageBorders)) {
-    paintBorders(context.content, page.pageBorders, page.page, frame);
+    paintBorders(context.content, page.pageBorders, page.pageBorderBox, frame);
   }
   const blocks = blocksById(page);
   for (const block of page.blocks) {
@@ -528,7 +530,6 @@ export const drawableTokens = (result: LayoutResult): readonly string[] => {
           const object = atom.object;
           if (object === undefined) continue;
           if (object.relationshipId !== undefined) ids.push(object.relationshipId);
-          // a grouped shape's pictures are its children's, not its own
           for (const child of object.children) {
             if (child.relationshipId !== undefined) ids.push(child.relationshipId);
           }

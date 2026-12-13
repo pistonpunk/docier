@@ -67,6 +67,8 @@ export interface FinalizeInput {
   readonly lineIdBase: number;
   readonly marks: boolean;
   readonly pageBorders: ReadonlyMap<number, BorderSet>;
+  readonly pageBorderBoxes: ReadonlyMap<number, Rect>;
+  readonly background: string | undefined;
   readonly columnBoxes: ReadonlyMap<number, readonly Rect[]>;
   readonly lineNumbering: ReadonlyMap<number, LineNumbering | undefined>;
   readonly verticalAlignment: ReadonlyMap<number, SectionVerticalAlignment>;
@@ -119,12 +121,17 @@ const marksOfPlaced = (
   line: LaidLine,
   baselineY: Mp,
   lastOfBlock: boolean,
+  right: Mp,
 ): readonly LineMark[] => {
   const marks: LineMark[] = [];
   for (const item of line.placed) {
     const atom = item.measured.atom;
     const kind = MARK_KINDS[atom.kind];
     if (kind === undefined) continue;
+    if (atom.forcedBreak === 'page' || atom.forcedBreak === 'column') {
+      marks.push({ kind: 'pageBreak', x: item.x, width: mp(Math.max(0, right - item.x)), baselineY });
+      return marks;
+    }
     marks.push({ kind, x: item.x, width: item.width, baselineY });
   }
   if (!lastOfBlock) return marks;
@@ -288,7 +295,7 @@ const buildLines = (request: BlockFragmentRequest, tops: readonly Mp[]): BuiltLi
         )
       : [];
     const marks = request.marks
-      ? marksOfPlaced(line, baselineY, last).map((mark) =>
+      ? marksOfPlaced(line, baselineY, last, mp(request.x + request.width - shift)).map((mark) =>
           shift === 0 ? mark : { ...mark, x: mp(mark.x + shift) },
         )
       : [];
@@ -800,6 +807,8 @@ export const finalize = (input: FinalizeInput): LayoutResult => {
       tables,
       lineNumbers: lineNumbersFor(page, blocks, input.lineNumbering.get(page.section)),
       pageBorders: input.pageBorders.get(page.section) ?? EMPTY_PAGE_BORDERS,
+      pageBorderBox: input.pageBorderBoxes.get(page.section) ?? page.page,
+      background: input.background,
     });
   }
 

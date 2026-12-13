@@ -201,7 +201,7 @@ export interface CaretStop {
   readonly affinity: 'upstream' | 'downstream';
 }
 
-export type LineMarkKind = 'paragraph' | 'space' | 'tab' | 'break';
+export type LineMarkKind = 'paragraph' | 'space' | 'tab' | 'break' | 'pageBreak';
 
 export interface LineMark {
   readonly kind: LineMarkKind;
@@ -363,6 +363,8 @@ export interface PageFragment {
   readonly tables: readonly TableFragment[];
   readonly lineNumbers: readonly LineNumberMark[];
   readonly pageBorders: BorderSet;
+  readonly pageBorderBox: Rect;
+  readonly background: string | undefined;
 }
 
 export interface LineNumberMark {

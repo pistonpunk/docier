@@ -1,5 +1,4 @@
 import type { Mp } from '../units/index.js';
-import { twipToMp } from '../units/index.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
 import type {
   AlternateChoice,
@@ -31,10 +30,10 @@ import {
 import type { RunAnnotation } from '../model/index.js';
 import type { ParagraphFormat, RunFormat } from './format.js';
 import type { ThemeResolution } from './format.js';
-import { hasThemeFont, paragraphFormatOf, runFormatOf, tabStopOf } from './format.js';
+import { hasThemeFont, paragraphFormatOf, runFormatOf } from './format.js';
 import { NumberingCounters, defaultLevelText, numberTextOf } from './numbering.js';
 import { objectPlacementOf, textBoxElementOf } from './objects.js';
-import { borderSetOf, shadingOf } from './table-borders.js';
+import { layeredFormatOf } from './paragraph-layers.js';
 import { Hasher } from './hash.js';
 import type { PageFieldType, PageFieldValues } from './fields.js';
 import { fieldSubstitutions, pageFieldText, pageFieldTypeOf } from './fields.js';
@@ -326,16 +325,6 @@ const alternateContentDiagnostics = (
   return out;
 };
 
-export const paragraphDecorationOf = (
-  paragraph: Paragraph,
-): { readonly borders: ParagraphFormat['borders']; readonly shading: ParagraphFormat['shading'] } => {
-  const properties = paragraph.properties;
-  return {
-    borders: borderSetOf(properties.borders),
-    shading: shadingOf(properties.shading),
-  };
-};
-
 interface ResolvedNumbering {
   readonly plan: NumberingPlan | undefined;
   readonly diagnostics: readonly LayoutDiagnostic[];
@@ -530,13 +519,8 @@ const ingestContent = (
   const markResolved = model.resolveRunProperties(paragraph, paragraph.markProperties.element);
   const markFormat = runFormatOf(markResolved, options.defaultFontFamily, options.theme);
   const format: ParagraphFormat = {
-    ...paragraphFormatOf(
-      resolvedParagraph,
-      paragraph.properties.tabStops.map((stop) =>
-        tabStopOf(twipToMp(stop.position), stop.alignment, stop.leader),
-      ),
-    ),
-    ...paragraphDecorationOf(paragraph),
+    ...paragraphFormatOf(resolvedParagraph, []),
+    ...layeredFormatOf(model, paragraph),
   };
 
   const runs: IngestedRun[] = [];

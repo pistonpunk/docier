@@ -99,6 +99,8 @@ const fallbackSection = (): Section => {
     lineNumbering: undefined,
     verticalAlignment: 'top',
     documentGrid: undefined,
+    pageNumberStart: undefined,
+    pageNumberFormat: undefined,
     propertiesElement: undefined,
   };
 };

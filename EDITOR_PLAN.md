@@ -158,30 +158,30 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 ### G · Pages, sections, paper
 
 - [ ] G1 One Page setup dialog: size, orientation, margins, with live preview and cm / mm / in
-- [ ] G2 **code** Only Letter, Legal and A4 exist; add A3, A5, B5, Executive, custom
+- [x] G2 **code** Only Letter, Legal and A4 exist; add A3, A5, B5, Executive, custom
 - [ ] G3 Margin presets: normal, narrow, moderate, wide, custom
 - [ ] G4 Drag margins on both rulers with a guide line and value
 - [ ] G5 Drag first-line, hanging, left and right indents and tab stops on the ruler
-- [ ] G6 Apply page setup to the whole document or from this point on
-- [ ] G7 Section breaks: next page, continuous; portrait and landscape mixed in one template
-- [ ] G8 **check** Automatic paging while typing: text flows forward and back immediately
-- [ ] G9 Keep with next, keep lines together, page break before, widow and orphan control
-- [ ] G10 Page colour, page border, watermark
-- [ ] G11 Columns: 1, 2, 3
-- [ ] G12 Page breaks visible when formatting marks are on, and deletable
+- [x] G6 Apply page setup to the whole document or from this point on
+- [x] G7 Section breaks: next page, continuous; portrait and landscape mixed in one template
+- [x] G8 **check** Automatic paging while typing: text flows forward and back immediately
+- [x] G9 Keep with next, keep lines together, page break before, widow and orphan control
+- [x] G10 Page colour, page border, watermark
+- [x] G11 Columns: 1, 2, 3
+- [x] G12 Page breaks visible when formatting marks are on, and deletable
 
 ### H · Headers and footers
 
-- [ ] H1 **seen** Double-clicking the top or bottom margin types into the body; must open the header or footer
-- [ ] H2 **code** An empty header or footer cannot be entered ("cannot add the first paragraph")
-- [ ] H3 **code** Documents with more than one section cannot get a header or footer
-- [ ] H4 Body dims while editing a header; Esc or double-clicking the body returns to the old place
+- [x] H1 **seen** Double-clicking the top or bottom margin types into the body; must open the header or footer
+- [x] H2 **code** An empty header or footer cannot be entered ("cannot add the first paragraph")
+- [x] H3 **code** Documents with more than one section cannot get a header or footer
+- [x] H4 Body dims while editing a header; Esc or double-clicking the body returns to the old place
 - [ ] H5 Different first page; different odd and even pages
 - [ ] H6 Link to previous section, or unlink
 - [ ] H7 Page number, page count, "Page X of Y", start at N, left, centre, right
-- [ ] H8 Images (logo), tables and placeholders work in headers and footers
-- [ ] H9 Header and footer distance from the page edge; a tall header pushes the body down
-- [ ] H10 Remove header or footer
+- [x] H8 Images (logo), tables and placeholders work in headers and footers
+- [x] H9 Header and footer distance from the page edge; a tall header pushes the body down
+- [x] H10 Remove header or footer
 
 ### F · Character and paragraph styling
 
@@ -354,3 +354,4 @@ uncommitted change that builds only from git tags, so check which trigger dev us
 - **Clipboard rebuilt.** Copy writes docier's own format, HTML and plain text; tables, cells, lists, links, pictures and styles survive, also between documents. Paste reads Word, Google Docs, Excel and web HTML, fills table cells, replaces the selection and leaves the caret after the content. Menu copy and paste work. Driven in Chromium with the real system clipboard.
 - **Tables re-checked after Daniel's note on wrapping, page growth and sizing.** New tables have fixed columns, so a long word wraps instead of squeezing the neighbours. A table grown to 62 rows and a cell taller than a page both flow with nothing outside the page; columns added, removed and dragged on page two keep every page in step. Lines land on whole pixels.
 - Found on the way: Ctrl+End did nothing after select all; arrows, Home and End only collapsed a selection; Ctrl+A stopped at the cell; lists ignored "no space between paragraphs of the same style".
+- Pages, sections, headers and footers done in the engine: page setup by section, range or document; section breaks with mixed orientation; first, odd/even and linked headers; page numbers with start and format; page colour, borders and watermark drawn on screen and in the PDF. Found by comparing with LibreOffice and fixed: list markers missing from PDFs, style tabs/borders/shading ignored, header tables drawn out of place, `w:id` written instead of `r:id` on header references. G1, G3–G5, H5–H7 wait for their interface.

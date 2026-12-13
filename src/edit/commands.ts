@@ -30,6 +30,7 @@ import {
   deleteWord,
   extendSelectionTo,
   insertBreak,
+  insertPageBreak,
   insertTab,
   insertText,
   joinParagraph,
@@ -52,6 +53,7 @@ export interface HistoryOutcome {
   readonly anchor: DocPos;
   readonly focus: DocPos;
   readonly affinity: TextAffinity;
+  readonly page?: number | undefined;
 }
 
 export interface EditCommandHost {
@@ -98,6 +100,9 @@ const editableOnly = (host: EditCommandHost): boolean => host.loaded && host.edi
 const formattableOnly = (host: EditCommandHost): boolean => host.loaded && host.formattable;
 const hasSelection = (host: EditCommandHost): boolean =>
   (host.selection.anchor as number) !== (host.selection.focus as number);
+const inCell = (host: EditCommandHost): boolean =>
+  host.session.slotOf(host.selection.focus)?.cell !== undefined;
+
 const editReason = (host: EditCommandHost): LocalizedString =>
   host.loaded ? READ_ONLY : NO_DOCUMENT;
 
@@ -234,7 +239,10 @@ const historyAction = (reason: SelectionReason, outcome: HistoryOutcome): Action
   changed: true,
   ranges: [],
   invalidation: DOCUMENT_INVALIDATION,
-  selection: selectionOf(outcome.anchor, outcome.focus, outcome.affinity),
+  selection: {
+    ...selectionOf(outcome.anchor, outcome.focus, outcome.affinity),
+    page: outcome.page,
+  },
   reason,
   goalX: undefined,
 });
@@ -334,10 +342,9 @@ export const installEditCommands = (
       action: 'insertPageBreak',
       label: 'Insert a page break',
       area: 'edit',
-      run: (h) => insertBreak(h, 'page'),
-      enabledIn: editableOnly,
-      reason: editReason,
-      code: 'READ_ONLY',
+      run: (h) => insertPageBreak(h),
+      enabledIn: (h) => editableOnly(h) && !inCell(h),
+      reason: (h) => (editableOnly(h) ? 'A page cannot be broken inside a table cell' : editReason(h)),
       repeatable: true,
       bindings: [CTRL('Enter')],
     }),

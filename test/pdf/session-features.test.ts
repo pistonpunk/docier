@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { layoutDocument } from '../../src/layout/index.js';
+import { openModel } from '../model/support.js';
 import { exportPdf } from '../../src/pdf/index.js';
 import {
   buildTestFont,
@@ -35,7 +37,6 @@ describe('a rotated cell in the PDF', () => {
     const uprightStream = await contentStreamOf(upright.exported.bytes);
     const turnedStream = await contentStreamOf(turned.exported.bytes);
     expect(turnedStream).not.toBe(uprightStream);
-    // the quarter turn appears as the 0/1 pair of the matrix
     expect(turnedStream).toContain('0 1 -1 0');
   });
 
@@ -44,8 +45,6 @@ describe('a rotated cell in the PDF', () => {
     const turned = await render(rotated('tbRl'));
     const uprightStream = await contentStreamOf(upright.exported.bytes);
     const turnedStream = await contentStreamOf(turned.exported.bytes);
-    // pdftotext does not follow a rotation, so the check is that the same glyphs
-    // are drawn either way and that neither run was given up on
     const glyphs = (stream: string): number =>
       (stream.match(/\[[0-9a-f<>\s-]*\] TJ/g) ?? []).join('').match(/[0-9a-f]{4}/g)?.length ?? 0;
     expect(glyphs(turnedStream)).toBe(glyphs(uprightStream));
@@ -69,7 +68,6 @@ describe('revisions in the PDF', () => {
     expect(paints.some((paint) => paint?.revision === 'insert' && paint.underline)).toBe(true);
     expect(paints.some((paint) => paint?.revision === 'delete' && paint.strike)).toBe(true);
 
-    // the struck-through words are drawn rather than dropped
     const text = await pdfTextOf(exported.bytes);
     expect(text).toContain('gone');
     expect(text).toContain('added');
@@ -136,10 +134,26 @@ describe('a grouped shape in the PDF', () => {
       measurer: font.measurer,
       images: [imageSource('rId4', 'image/png', png), imageSource('rId5', 'image/png', png)],
     });
-    // two pictures drawn, and no report of one that could not be
     const stream = await contentStreamOf(exported.bytes);
     const drawn = (stream.match(/\/Im[\w-]* Do/g) ?? []).length;
     expect(drawn).toBe(2);
     expect(exported.losses.some((loss) => loss.code === 'missingImage')).toBe(false);
+  });
+});
+
+describe('list markers in the PDF', () => {
+  it('writes the number of a list item', async () => {
+    const model = await openModel({
+      numbering:
+        `<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="7"/>` +
+        '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>' +
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>',
+      body:
+        '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' +
+        '<w:r><w:t>Item</w:t></w:r></w:p>',
+    });
+    const layout = layoutDocument(model, { measurer: font.measurer });
+    const exported = await exportPdf(layout, { fonts: [font.face], measurer: font.measurer });
+    expect(pdfTextOf(exported.bytes)).toContain('7.');
   });
 });

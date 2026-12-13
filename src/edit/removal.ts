@@ -7,7 +7,8 @@ import { scopeOf, slotsWithin } from './scope.js';
 import type { EditSelection } from './selection.js';
 import { rangeAsDocRange } from './selection.js';
 import type { EditSession, ParagraphSlot } from './session.js';
-import { deleteRangeIn, joinParagraphInto, keepSection } from './mutation.js';
+import { deleteRangeIn, joinParagraphInto } from './mutation.js';
+import { dissolveBreak } from './page/section-model.js';
 
 const detach = (element: XmlElement): void => {
   const parent = element.parent;
@@ -183,7 +184,7 @@ const removeAcross = (session: EditSession, range: DocRange): DocPos | undefined
   for (const unit of units) {
     if (unit.table !== undefined) removeRows(unit.table, unit.rows);
     else if (unit !== first && unit !== last) {
-      if (head !== undefined) keepSection(head.element, unit.slot.element);
+      dissolveBreak(model, unit.slot.element);
       detach(unit.slot.element);
     }
   }

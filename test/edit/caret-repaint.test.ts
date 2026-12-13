@@ -71,7 +71,7 @@ describe('the painted caret follows the selection', () => {
     const handle = await editorOf(bodyOf(paragraphText(LINE)));
     const overlay = handle.root.querySelector('.docier-overlay');
     expect(overlay).not.toBeNull();
-    const bands = overlay?.firstElementChild;
+    const bands = overlay?.querySelector('.docier-selection');
     expect(bands).not.toBeNull();
     expect(bands?.childElementCount).toBe(0);
 
@@ -98,7 +98,7 @@ describe('selecting from the keyboard', () => {
   };
 
   const bands = (handle: EditorHandle): number =>
-    handle.root.querySelector('.docier-overlay')?.firstElementChild?.childElementCount ?? 0;
+    handle.root.querySelector('.docier-overlay .docier-selection')?.childElementCount ?? 0;
 
   it('extends the selection with shift and a movement key', async () => {
     const handle = await editorOf(bodyOf(paragraphText(LINE)));

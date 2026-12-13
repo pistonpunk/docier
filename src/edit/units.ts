@@ -79,6 +79,19 @@ export const snapToUnits = (
   return { ...selection, anchor, focus, ranges: [{ anchor, focus }] };
 };
 
+export const keepOnPage = (
+  session: EditSession,
+  selection: EditSelection,
+  previous: number | undefined,
+): EditSelection => {
+  if (selection.page !== undefined || previous === undefined) return selection;
+  const story = session.index.storyAt(selection.focus);
+  const page = session.layout.pages.find((entry) => entry.index === previous);
+  if (story === undefined || page === undefined) return selection;
+  const shown = page.header?.storyId === story.id || page.footer?.storyId === story.id;
+  return shown ? { ...selection, page: previous } : selection;
+};
+
 export const keepInStory = (session: EditSession, selection: EditSelection): EditSelection => {
   if (isCollapsed(selection)) return selection;
   const story = session.index.storyAt(selection.anchor);

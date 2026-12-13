@@ -224,7 +224,7 @@ const TAB_ALIGNMENTS: ReadonlySet<string> = new Set([
 const TAB_ALIASES: Readonly<Record<string, TabAlignment>> = {
   start: 'left',
   end: 'right',
-  num: 'right',
+  num: 'left',
 };
 
 const TAB_LEADERS: ReadonlySet<string> = new Set([

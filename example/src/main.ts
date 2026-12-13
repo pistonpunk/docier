@@ -1,6 +1,6 @@
 import './styles.css';
 
-import { createEditor, ui } from 'docier';
+import { createEditor, ui, packageImageProvider } from 'docier';
 import type { Diagnostic, EditorHandle, LayoutEnd } from 'docier';
 import { exportPdf } from 'docier/pdf';
 import type { TextMeasurer } from 'docier/layout';
@@ -317,7 +317,9 @@ const exportPdfNow = async (): Promise<void> => {
   busy('export-pdf', true);
   const started = performance.now();
   try {
+    const source = handle.document;
     const result = await exportPdf(layout, {
+      ...(source === undefined ? {} : { imageProvider: await packageImageProvider(source) }),
       fontProvider: plan.provider,
       measurer,
       fontMissing: 'fallback',

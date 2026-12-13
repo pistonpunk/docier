@@ -264,7 +264,6 @@ describe('the page a region caret was placed on', () => {
     const caret = handle.root.querySelector<HTMLElement>('.docier-caret');
     if (caret === null) throw new Error('no caret element');
     const top = Number.parseFloat(caret.style.top.replace('px', ''));
-    // page 2 occupies [4000, 6000) once the sheets are stubbed
     expect(top, `caret top ${String(top)} should be on page 2`).toBeGreaterThanOrEqual(
       2 * PAGE_HEIGHT_PX,
     );
@@ -276,7 +275,6 @@ describe('the page a region caret was placed on', () => {
     const pos = await clickFooterOn(handle, 2);
 
     const index = sessionOf(handle).index;
-    // the position alone is ambiguous: the same one exists on every page
     const ambiguous = index.stops.filter((stop) => stop.pos === pos).map((stop) => stop.page);
     expect(new Set(ambiguous).size).toBeGreaterThan(1);
 
@@ -339,7 +337,6 @@ describe('a watermark', () => {
     expect(anchored[0]?.object?.anchor?.behind).toBe(true);
     expect(anchored[0]?.object?.anchor?.alignX).toBe('center');
     expect(anchored[0]?.object?.anchor?.alignY).toBe('center');
-    // the text inside the box is laid out, so it paints something readably sized
     const inner = [...session.layout.objectText.values()].flatMap((blocks) =>
       blocks.flatMap((block) => block.lines.flatMap((line) => line.runs)),
     );
@@ -352,7 +349,7 @@ describe('a watermark', () => {
     const handle = await editorOf({ fillers: 2 });
     await run(handle, 'doc.setWatermark', { text: 'DRAFT' });
     const xml = watermarkDrawing(handle) ?? '';
-    expect(xml).toContain('<w:sz w:val="88"/>');
+    expect(xml).toContain('<w:sz w:val="192"/>');
     expect(xml).toContain('<w:color w:val="C0C0C0"/>');
   });
 
@@ -614,11 +611,13 @@ describe('what a region refuses', () => {
     expect(modelOf(handle).package.hasPart('word/header2.xml')).toBe(false);
   });
 
-  it('reports a header part that holds no paragraph to place a caret in', async () => {
+  it('adds the first paragraph to a header part that holds none', async () => {
     const handle = await editorOf({ header: '' });
-    expect(sessionOf(handle).layout.pages[0]?.header?.storyId).toBe(HEADER_ID);
-    expect(handle.commands.isEnabled('docier.command.insert.header')).toBe(false);
-    expect(reasonOf(handle, 'docier.command.insert.header')).toContain('is empty');
+    expect(handle.commands.isEnabled('docier.command.insert.header')).toBe(true);
+    await run(handle, 'insert.header');
+    expect(focusStory(handle)).toBe(HEADER_ID);
+    await type(handle, 'X');
+    expect(slotTexts(handle, HEADER_ID)).toEqual(['X']);
   });
 
   it('enters a header whose only content is a table, through its cell', async () => {
@@ -630,7 +629,6 @@ describe('what a region refuses', () => {
 
     await run(handle, 'insert.header');
     expect(focusStory(handle)).toBe(HEADER_ID);
-    // the caret lands in the table's cell, which is the header's only text
     expect(slotTexts(handle, HEADER_ID)).toContain('Head');
   });
 

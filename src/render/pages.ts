@@ -112,8 +112,6 @@ const unionOfBlocks = (
   for (const id of cell.blocks) {
     const block = blocks.get(id);
     if (block === undefined) continue;
-    // a block box spans the whole cell, so what the text occupies is the union
-    // of its lines rather than of its blocks
     for (const line of block.lines) {
       left = Math.min(left, line.box.x as number);
       top = Math.min(top, line.box.y as number);
@@ -149,8 +147,6 @@ const paintCell = (
       if (block !== undefined) paintBlock(content, block, frameOf(clip), context);
     }
   } else {
-    // a rotated cell runs its text down the cell: the content is centred on the
-    // cell first, then turned about its own centre
     const centreX = (clip.x as number) + (clip.width as number) / 2;
     const centreY = (clip.y as number) + (clip.height as number) / 2;
     const placed = {
@@ -168,8 +164,6 @@ const paintCell = (
       transform: cell.rotation === 'tbRl' ? 'rotate(90deg)' : 'rotate(-90deg)',
       'transform-origin': '50% 50%',
     });
-    // the text is painted at its own origin, so the frame re-origins the text
-    // rather than the wrapper the text is put into
     const turned: Frame = { dx: mp(union.x), dy: mp(union.y) };
     for (const id of cell.blocks) {
       const block = blocks.get(id);
@@ -344,7 +338,7 @@ export const paintPage = (
   paintBorders(
     sheet,
     page.pageBorders,
-    page.page,
+    page.pageBorderBox,
     borderFrame,
     context.scale,
   );
@@ -404,7 +398,11 @@ export const paintPageSheet = (
   stamp(sheet, { [ATTR.page]: String(page.index), [ATTR.pageKind]: page.kind });
   const frames = context.options.viewMode === 'print' || context.options.viewMode === 'read';
   const extra: Record<string, string> = {
-    'background-color': frames ? context.options.pageBackground : 'transparent',
+    'background-color': frames
+      ? page.background === undefined
+        ? context.options.pageBackground
+        : `#${page.background}`
+      : 'transparent',
   };
   if (frames && context.options.pageShadow) {
     extra['box-shadow'] = 'var(--docier-page-shadow, 0 2px 6px rgba(0, 0, 0, 0.10))';
