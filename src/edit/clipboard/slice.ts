@@ -11,6 +11,7 @@ import {
   serializeXmlNode,
 } from '../../ooxml/xml/index.js';
 import { cloneNode } from '../../ooxml/xml/tree.js';
+import { HYPERLINK_TYPE, safeLink } from '../link.js';
 import { deleteRangeIn, paragraphLength } from '../mutation.js';
 import { unitsIn } from '../removal.js';
 import type { CellBlock } from '../scope.js';
@@ -327,14 +328,13 @@ export const decodeSlice = (text: string): Slice | undefined => {
       openEnd: raw.openEnd === true,
       inherits: 'nothing',
       source: typeof raw.source === 'string' ? raw.source : undefined,
-      links: recordsOf(raw.links).map((entry) => ({
-        id: String(entry.id),
-        type: String(entry.type),
-        target: String(entry.target),
-      })),
+      links: recordsOf(raw.links).flatMap((entry) => {
+        const target = safeLink(String(entry.target));
+        return target === undefined ? [] : [{ id: String(entry.id), type: HYPERLINK_TYPE, target }];
+      }),
       media: recordsOf(raw.media).flatMap((entry) => {
         const bytes = bytesOfBase64(String(entry.bytes));
-        return bytes === undefined
+        return bytes === undefined || !/^image\/[\w.+-]+$/.test(String(entry.contentType))
           ? []
           : [
               {

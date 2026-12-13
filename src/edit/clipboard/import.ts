@@ -3,14 +3,12 @@ import { R_NAMESPACE, xml } from '../../ooxml/index.js';
 import { buildInlineDrawing } from '../../ooxml/drawing.js';
 import type { XmlElement } from '../../ooxml/xml/index.js';
 import { twip, twipToEmu } from '../../units/index.js';
+import { HYPERLINK_TYPE, safeLink } from '../link.js';
 import { DEFAULT_PICTURE, pixelSizeOf, twipsOfPixels } from '../picture/size.js';
 import type { Declarations, Rules } from './css.js';
 import { colourOf, declarationsOf, rulesIn, twipsOf } from './css.js';
 import type { ListMark, Slice, SliceLink, SliceMedia } from './slice.js';
 import { addText, append, bytesOfBase64, scratchBody } from './slice.js';
-
-const HYPERLINK_TYPE =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
 
 const SKIPPED: ReadonlySet<string> = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'head', 'noscript', 'title',
@@ -385,9 +383,6 @@ const wordMark = (element: Element, css: Declarations): ListMark | undefined => 
     level: Math.min(8, Math.max(0, Number(match[2]) - 1)),
   };
 };
-
-const safeLink = (href: string): string | undefined =>
-  /^(https?|mailto|tel):/i.test(href.trim()) ? href.trim() : undefined;
 
 const addPicture = (owner: Importer, flow: Flow, element: Element, css: Declarations): void => {
   const match = /^data:(image\/(png|jpe?g));base64,([\s\S]+)$/i.exec(element.getAttribute('src') ?? '');

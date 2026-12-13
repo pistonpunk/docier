@@ -5,6 +5,7 @@ import type { Mp } from '../units/index.js';
 import { MP_PER_POINT, fromCssPx, mp, toCssPx } from '../units/index.js';
 import { ATTR } from '../render/dom.js';
 import type { PagePoint } from './caret.js';
+import { safeLink } from './link.js';
 import type { ClipboardDataLike } from './clipboard/transfer.js';
 import { imageArgsOf, imageFilesOf } from './image-file.js';
 import { listKindAt } from './list.js';
@@ -786,8 +787,7 @@ export const attachInput = (host: InputHost): InputHandle => {
     const target = event.target;
     const node = target instanceof Element ? target.closest(`[${ATTR.hyperlink}]`) : null;
     const id = node?.getAttribute(ATTR.hyperlink) ?? '';
-    const resolved = id === '' ? undefined : host.session?.model.relationshipTarget(id);
-    return resolved !== undefined && /^(https?|mailto|tel):/i.test(resolved) ? resolved : undefined;
+    return id === '' ? undefined : safeLink(host.session?.model.relationshipTarget(id));
   };
 
   const enterRegion = (region: 'header' | 'footer', located: LocatedPoint): void => {

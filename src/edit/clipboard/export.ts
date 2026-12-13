@@ -10,6 +10,7 @@ import {
 } from '../../model/index.js';
 import { R_NAMESPACE } from '../../ooxml/index.js';
 import type { XmlElement, XmlNode } from '../../ooxml/xml/index.js';
+import { safeLink } from '../link.js';
 import { listKindAt, listLevelOf } from '../list.js';
 import { altOf, embedOf } from '../picture/drawing.js';
 import { readGrid } from '../table/grid.js';
@@ -50,6 +51,14 @@ const points = (twips: number | undefined): string | undefined =>
 
 const hexOf = (value: string | undefined): string | undefined =>
   value !== undefined && /^[0-9a-f]{6}$/i.test(value) ? `#${value}` : undefined;
+
+const HIGHLIGHTS: ReadonlySet<string> = new Set([
+  'black', 'blue', 'cyan', 'darkBlue', 'darkCyan', 'darkGray', 'darkGreen', 'darkMagenta', 'darkRed',
+  'green', 'lightGray', 'magenta', 'red', 'white', 'yellow',
+]);
+
+const highlightOf = (value: string | undefined): string | undefined =>
+  value !== undefined && HIGHLIGHTS.has(value) ? value.toLowerCase() : undefined;
 
 const relationOf = (element: XmlElement): string | undefined =>
   element.attributes.find((entry) => entry.uri === R_NAMESPACE && entry.localName === 'id')?.value;
@@ -114,7 +123,7 @@ const runHtml = (source: HtmlSource, paragraph: Paragraph, run: XmlElement): str
     [
       'background-color',
       hexOf(shade === undefined ? undefined : wAttr(shade, 'fill')) ??
-        (look.highlight === undefined || look.highlight === 'none' ? undefined : look.highlight),
+        highlightOf(look.highlight),
     ],
   ])}>${inner}</span>`;
 };
@@ -130,7 +139,7 @@ const inlineHtml = (
     if (isWElement(node, 'r')) out += runHtml(source, paragraph, node);
     else if (isWElement(node, 'hyperlink')) {
       const id = relationOf(node);
-      const url = id === undefined ? undefined : source.linkOf(id);
+      const url = id === undefined ? undefined : safeLink(source.linkOf(id));
       const inner = inlineHtml(source, paragraph, node.children);
       out += url === undefined ? inner : `<a href="${escapeHtml(url)}">${inner}</a>`;
     } else if (!['pPr', 'sdtPr', 'sdtEndPr', 'del', 'moveFrom'].includes(node.localName)) {
