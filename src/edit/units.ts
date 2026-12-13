@@ -1,7 +1,7 @@
 import type { DocPos, DocRange } from '../layout/index.js';
 import { docPos } from '../layout/index.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
-import { tokenControlOf } from './inline-edge.js';
+import { tokenControlOf } from '../tokens/controls.js';
 import { runSpans } from './mutation.js';
 import type { EditSelection } from './selection.js';
 import { isCollapsed } from './selection.js';
@@ -20,7 +20,7 @@ export const unitsOf = (session: EditSession, slot: ParagraphSlot): readonly Tex
   for (const span of runSpans(session.model, slot.element)) {
     const control = tokenControlOf(span.element);
     if (control === undefined) continue;
-    const last = units[units.length - 1];
+    const last = units.at(-1);
     const end = docPos((slot.start as number) + span.end);
     if (last?.control === control) last.end = end;
     else units.push({ control, start: docPos((slot.start as number) + span.start), end });

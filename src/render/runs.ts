@@ -2,6 +2,7 @@ import type { AtomKind, LineFragment, LineRun, RunPaint } from '../layout/index.
 import type { Mp } from '../units/index.js';
 import { mp } from '../units/index.js';
 import type { Frame } from './types.js';
+import { paintChips } from './chips.js';
 import type { PaintScale } from './scale.js';
 import { formatPx } from './scale.js';
 import { applyStyle, positionStyle, runFontSpecAt, runStyle } from './style.js';
@@ -61,6 +62,7 @@ export const paintLine = (parent: HTMLElement, input: LinePaintInput): void => {
   const { line, paints, frame, scale, images } = input;
   const runTop = (run: LineRun): Mp => mp(line.baselineY - run.ascent);
   const runHeight = (run: LineRun): Mp => mp(run.ascent + run.descent);
+  paintChips(parent, input);
   line.runs.forEach((run, index) => {
     const paint = paints[run.paint];
     if (paint === undefined || paint.hidden) return;
@@ -109,7 +111,7 @@ export const paintLine = (parent: HTMLElement, input: LinePaintInput): void => {
         stamp(node, {
           [ATTR.token]: token.key,
           [ATTR.tokenKind]: token.kind,
-          [ATTR.tokenPlaceholder]: token.placeholder ? 'true' : 'false',
+          [ATTR.tokenState]: token.state,
         });
       }
       applyStyle(
@@ -131,19 +133,6 @@ export const paintLine = (parent: HTMLElement, input: LinePaintInput): void => {
               ? {}
               : {
                   'background-color': 'var(--docier-comment-range, rgba(255, 214, 0, 0.24))',
-                }),
-            ...(token === undefined
-              ? {}
-              : {
-                  'background-color': token.placeholder
-                    ? 'var(--docier-token-placeholder-bg, rgba(24, 90, 189, 0.12))'
-                    : 'var(--docier-token-bg, rgba(24, 90, 189, 0.08))',
-                  outline: token.placeholder
-                    ? '1px solid var(--docier-token-placeholder-border, rgba(24, 90, 189, 0.55))'
-                    : '1px dashed var(--docier-token-border, rgba(24, 90, 189, 0.35))',
-                  'outline-offset': '-1px',
-                  'border-radius': '2px',
-                  color: 'var(--docier-token-text, inherit)',
                 }),
           }),
         ),

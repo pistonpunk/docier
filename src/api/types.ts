@@ -412,6 +412,7 @@ export interface DocierEventMap extends EventMap {
   'docier:render:layoutend': LayoutEnd;
   'docier:clipboard:copied': ClipboardCopied;
   'docier:configchange': ConfigChange;
+  'docier:placeholders:change': EventEnvelope;
   'docier:error': DocierErrorEvent;
 }
 
@@ -441,10 +442,6 @@ export interface PermissionsConfig {
 
 export interface TokenizationConfig {
   readonly enabled: boolean;
-  readonly storage: 'sdt' | 'text';
-  readonly display: 'placeholder' | 'marker' | 'fieldCode' | 'resolved';
-  readonly trigger: string;
-  readonly triggerEnabled: boolean;
 }
 
 export type ThemeMode = 'system' | 'light' | 'dark';

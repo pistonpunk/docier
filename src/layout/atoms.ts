@@ -111,7 +111,7 @@ interface RenderedText {
   readonly length: number;
 }
 
-const renderText = (text: string, capitalise: boolean): RenderedText => {
+const renderText = (text: string, capitalise: boolean, stored?: number): RenderedText => {
   const origins: number[] = [];
   let rendered = '';
   let offset = 0;
@@ -120,11 +120,12 @@ const renderText = (text: string, capitalise: boolean): RenderedText => {
     const length = codePoint > 0xffff ? 2 : 1;
     const source = String.fromCodePoint(codePoint);
     const shown = capitalise ? source.toUpperCase() : source;
-    for (let index = 0; index < shown.length; index += 1) origins.push(offset);
+    const origin = stored === undefined ? offset : Math.min(offset, stored - 1);
+    for (let index = 0; index < shown.length; index += 1) origins.push(origin);
     rendered += shown;
     offset += length;
   }
-  return { text: rendered, origins, length: text.length };
+  return { text: rendered, origins, length: stored ?? text.length };
 };
 
 const sourceLengthOf = (rendered: RenderedText, index: number): number =>
@@ -192,13 +193,13 @@ export const atomize = (
             text: item.text,
             object: item.object,
             units: [],
-            lengths: item.object === undefined ? [] : [1],
+            lengths: item.object === undefined ? [] : [item.length ?? 1],
             suppressible: false,
             breakBefore: item.kind === 'tab' || replacement,
             breakAfter: replacement,
             breakHyphen: false,
             forcedBreak: item.forcedBreak,
-            source: { start: item.docStart, end: docPos(base + 1) },
+            source: { start: item.docStart, end: docPos(base + (item.length ?? 1)) },
             hyphen: undefined,
             noteId: item.noteId,
           },
@@ -208,7 +209,7 @@ export const atomize = (
         continue;
       }
 
-      const rendered = renderText(symbol ?? item.text, capitalise);
+      const rendered = renderText(symbol ?? item.text, capitalise, item.length);
       const clusters = coverClusters(options.measurer, face.family, rendered.text, face);
       const fallbackOf = (from: RunFormat): FontFace =>
         options.faceOf({ ...from, requestedFamily: options.measurer.fallbackFamily }, item);

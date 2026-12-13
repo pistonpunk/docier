@@ -1,15 +1,15 @@
 import type { DocumentModel } from '../model/index.js';
 import {
-  ContentControl,
   childElements,
   createWElement,
   isWElement,
   setElementText,
   setWAttr,
+  wAttr,
 } from '../model/index.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
-import { cloneNode } from '../ooxml/xml/tree.js';
-import { insertContainerAt } from '../edit/areas/content.js';
+import { giveProperties, insertContainerAt } from '../edit/areas/content.js';
+import { controlPart } from './controls.js';
 import { isValidTokenKey, MAX_TOKEN_KEY_LENGTH, tokenTagOf } from './keys.js';
 import type { TokenKind } from './types.js';
 
@@ -23,191 +23,107 @@ export interface InsertRequest extends InsertTarget {
   readonly key: string;
   readonly kind: TokenKind;
   readonly label: string;
-  readonly content: string;
+  readonly format?: string | undefined;
+  readonly content?: string | undefined;
 }
 
 export const collectSdtIds = (element: XmlElement, into: number[] = []): number[] => {
   for (const child of childElements(element)) {
     if (isWElement(child, 'sdt')) {
-      const properties = childElements(child).find((candidate) => isWElement(candidate, 'sdtPr'));
-      const id = properties === undefined
-        ? undefined
-        : childElements(properties).find((candidate) => isWElement(candidate, 'id'));
-      const raw = id === undefined ? undefined : id.attributes?.find((a) => a.localName === 'val')?.value;
-      const parsed = raw === undefined ? Number.NaN : Number(raw);
-      if (Number.isFinite(parsed)) into.push(parsed);
+      const properties = controlPart(child, 'sdtPr');
+      const id = properties === undefined ? undefined : controlPart(properties, 'id');
+      const value = Number(id === undefined ? undefined : wAttr(id, 'val'));
+      if (Number.isFinite(value)) into.push(value);
     }
     collectSdtIds(child, into);
   }
   return into;
 };
 
-export const nextSdtId = (model: DocumentModel): number => {
-  const ids = collectSdtIds(model.body().element);
-  let highest = 0;
-  for (const id of ids) highest = Math.max(highest, id);
-  return highest + 1;
+export const nextSdtId = (model: DocumentModel): number =>
+  model
+    .stories()
+    .flatMap((story) => collectSdtIds(story.element))
+    .reduce((highest, id) => Math.max(highest, id), 0) + 1;
+
+const addProperty = (properties: XmlElement, name: string, value: string): void => {
+  const element = createWElement(properties, name);
+  setWAttr(element, 'val', value);
+  properties.children.push(element);
 };
 
-const buildProperties = (
-  parent: XmlElement,
-  request: InsertRequest,
-  sdtId: number,
-  runProperties: XmlElement | undefined,
+export interface ControlNames {
+  readonly label: string;
+  readonly tag: string;
+  readonly id: number;
+}
+
+export const fillControl = (
+  control: XmlElement,
+  names: ControlNames,
+  runProperties?: XmlElement | undefined,
 ): XmlElement => {
-  const properties = createWElement(parent, 'sdtPr');
-  properties.parent = parent;
-  if (runProperties !== undefined) {
-    const copy = cloneNode(runProperties) as XmlElement;
-    copy.parent = properties;
-    properties.children.push(copy);
-  }
-  const alias = createWElement(properties, 'alias');
-  setWAttr(alias, 'val', request.label);
-  const tag = createWElement(properties, 'tag');
-  setWAttr(tag, 'val', tokenTagOf(request.kind, request.key));
-  const id = createWElement(properties, 'id');
-  setWAttr(id, 'val', String(sdtId));
-  properties.children.push(alias, tag, id);
-  alias.parent = properties;
-  tag.parent = properties;
-  id.parent = properties;
-  return properties;
-};
-
-const anchorRunProperties = (
-  model: DocumentModel,
-  paragraph: XmlElement,
-): XmlElement | undefined => {
-  void model;
-  const runs = childElements(paragraph).filter((child) => isWElement(child, 'r'));
-  const run = runs[0];
-  if (run === undefined) return undefined;
-  return childElements(run).find((child) => isWElement(child, 'rPr'));
+  control.selfClosing = false;
+  const properties = createWElement(control, 'sdtPr');
+  giveProperties(properties, runProperties);
+  addProperty(properties, 'alias', names.label);
+  addProperty(properties, 'tag', names.tag);
+  addProperty(properties, 'id', String(names.id));
+  const content = createWElement(control, 'sdtContent');
+  content.selfClosing = false;
+  control.children.push(properties, content);
+  return content;
 };
 
 export const validateInsertRequest = (request: InsertRequest): string | undefined => {
   if (!isValidTokenKey(request.key)) {
     return `the token key must match [A-Za-z0-9_.\\[\\]-]{1,${String(MAX_TOKEN_KEY_LENGTH)}}`;
   }
-  if (request.paragraph.parent === undefined && request.paragraph !== request.model.body().element) {
+  if (request.paragraph.parent === undefined) {
     return 'the target paragraph is not attached to the document';
   }
   return undefined;
 };
 
 export const insertToken = (request: InsertRequest): XmlElement | undefined => {
-  const tag = tokenTagOf(request.kind, request.key);
-  const sdtId = nextSdtId(request.model);
-  const runProperties = anchorRunProperties(request.model, request.paragraph);
-  let created: XmlElement | undefined;
-  const applied = insertContainerAt(
-    request.model,
+  const { model, key, kind, label } = request;
+  const id = nextSdtId(model);
+  return insertContainerAt(
+    model,
     request.paragraph,
     request.offset,
     'sdt',
-    (container) => {
-      container.selfClosing = false;
-      const properties = buildProperties(container, request, sdtId, runProperties);
-      const content = createWElement(container, 'sdtContent');
-      content.parent = container;
-      content.selfClosing = false;
+    (control, properties) => {
+      const content = fillControl(
+        control,
+        { label, tag: tokenTagOf(kind, key, request.format), id },
+        properties,
+      );
       const run = createWElement(content, 'r');
-      run.parent = content;
       run.selfClosing = false;
-      if (runProperties !== undefined) {
-        const copy = cloneNode(runProperties) as XmlElement;
-        copy.parent = run;
-        run.children.push(copy);
-      }
-      if (request.content !== '') {
-        const text = createWElement(run, 't');
-        setElementText(text, request.content);
-        run.children.push(text);
-      }
+      giveProperties(run, properties);
+      const text = createWElement(run, 't');
+      setElementText(text, request.content ?? (label === '' ? key : label));
+      run.children.push(text);
       content.children.push(run);
-      container.children.push(properties, content);
-      created = container;
     },
   );
-  if (!applied) return undefined;
-  void tag;
-  return created;
 };
 
-export interface RegionInsertRequest {
-  readonly model: DocumentModel;
-  readonly paragraph: XmlElement;
-  readonly offset: number;
+export interface ControlChange {
+  readonly kind: TokenKind;
   readonly key: string;
-  readonly kind: 'loop' | 'if';
   readonly label: string;
+  readonly format?: string | undefined;
 }
 
-export const insertRegion = (request: RegionInsertRequest): XmlElement | undefined => {
-  const sdtId = nextSdtId(request.model);
-  const runProperties = anchorRunProperties(request.model, request.paragraph);
-  let created: XmlElement | undefined;
-  const applied = insertContainerAt(
-    request.model,
-    request.paragraph,
-    request.offset,
-    'sdt',
-    (container) => {
-      container.selfClosing = false;
-      const properties = createWElement(container, 'sdtPr');
-      properties.parent = container;
-      if (runProperties !== undefined) {
-        const copy = cloneNode(runProperties) as XmlElement;
-        copy.parent = properties;
-        properties.children.push(copy);
-      }
-      const alias = createWElement(properties, 'alias');
-      setWAttr(alias, 'val', request.label);
-      const tag = createWElement(properties, 'tag');
-      setWAttr(tag, 'val', tokenTagOf(request.kind, request.key));
-      const id = createWElement(properties, 'id');
-      setWAttr(id, 'val', String(sdtId));
-      properties.children.push(alias, tag, id);
-      alias.parent = properties;
-      tag.parent = properties;
-      id.parent = properties;
-      const content = createWElement(container, 'sdtContent');
-      content.parent = container;
-      content.selfClosing = false;
-      const paragraph = createWElement(content, 'p');
-      paragraph.parent = content;
-      paragraph.selfClosing = false;
-      const run = createWElement(paragraph, 'r');
-      run.parent = paragraph;
-      run.selfClosing = false;
-      const text = createWElement(run, 't');
-      setElementText(text, `{{${request.key}}}`);
-      run.children.push(text);
-      paragraph.children.push(run);
-      content.children.push(paragraph);
-      container.children.push(properties, content);
-      created = container;
-    },
-  );
-  if (!applied) return undefined;
-  return created;
-};
-
-export const controlOfElement = (
-  model: DocumentModel,
-  element: XmlElement,
-): ContentControl | undefined =>
-  isWElement(element, 'sdt')
-    ? model.context.view(element, (id, target) => new ContentControl(id, target, model.context))
-    : undefined;
-
-export const retag = (element: XmlElement, kind: TokenKind, key: string): boolean => {
-  if (!isWElement(element, 'sdt')) return false;
-  const properties = childElements(element).find((child) => isWElement(child, 'sdtPr'));
-  if (properties === undefined) return false;
-  const tag = childElements(properties).find((child) => isWElement(child, 'tag'));
-  if (tag === undefined) return false;
-  setWAttr(tag, 'val', tokenTagOf(kind, key));
+export const renameControl = (control: XmlElement, change: ControlChange): boolean => {
+  const properties = controlPart(control, 'sdtPr');
+  const tag = properties === undefined ? undefined : controlPart(properties, 'tag');
+  if (properties === undefined || tag === undefined) return false;
+  setWAttr(tag, 'val', tokenTagOf(change.kind, change.key, change.format));
+  const alias = controlPart(properties, 'alias');
+  if (alias === undefined) addProperty(properties, 'alias', change.label);
+  else setWAttr(alias, 'val', change.label);
   return true;
 };

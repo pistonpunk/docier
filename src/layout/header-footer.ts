@@ -24,6 +24,7 @@ import { tableFragmentsOf } from './table-fragments.js';
 import { blockFragmentOf } from './finalize.js';
 import type { Section } from './sections.js';
 import type { PageFieldType, PageFieldValues } from './fields.js';
+import type { PlaceholderView } from './placeholders.js';
 import { pageFieldText } from './fields.js';
 import { Hasher } from './hash.js';
 import type { LayoutCache } from './cache.js';
@@ -114,6 +115,7 @@ export interface RegionRequest {
   readonly story: Story;
   readonly page: number;
   readonly values: PageFieldValues;
+  readonly placeholders?: PlaceholderView | undefined;
   readonly x: Mp;
   readonly width: Mp;
   readonly blockIdBase: number;
@@ -280,6 +282,7 @@ export const layoutRegion = (request: RegionRequest): RegionLayout => {
     hash: request.hash,
     cache: request.cache,
     scope: request.story.partName,
+    placeholders: request.placeholders,
   });
   for (const diagnostic of ingested.diagnostics) request.diagnostics.push(diagnostic);
 
@@ -367,7 +370,7 @@ export const layoutCachedRegion = (request: RegionRequest, cache: LayoutCache): 
   const fields = storyFieldTypes(cache, request.story, shadow)
     .map((type) => `${type}=${pageFieldText(type, request.values)}`)
     .join(',');
-  const key = `${request.story.id}|${shadow}|${request.x}|${request.width}|${fields}`;
+  const key = `${request.story.id}|${shadow}|${request.x}|${request.width}|${fields}|${request.placeholders?.revision ?? ''}`;
   let cached = cache.region(key);
   if (cached === undefined) {
     const diagnostics: LayoutDiagnostic[] = [];

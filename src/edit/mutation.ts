@@ -1,7 +1,7 @@
 import { dissolveBreak } from './page/section-model.js';
 import type { XmlElement, XmlNode } from '../ooxml/xml/index.js';
 import { cloneNode, insertChild, indexOfChild } from '../ooxml/xml/tree.js';
-import type { DocumentModel } from '../model/index.js';
+import type { DocumentModel, LineSpacingRule } from '../model/index.js';
 import {
   Paragraph,
   ParagraphProperties,
@@ -20,7 +20,8 @@ import {
   textOfElement,
   wAttr,
 } from '../model/index.js';
-import { edgeOf, fieldDepthChange, openFieldIndex, tokenControlOf } from './inline-edge.js';
+import { edgeOf, fieldDepthChange, openFieldIndex } from './inline-edge.js';
+import { tokenControlOf } from '../tokens/controls.js';
 import { twip } from '../units/index.js';
 import type { HalfPoint } from '../units/index.js';
 
@@ -47,6 +48,8 @@ export interface ParagraphFormatPatch {
   readonly indentLeftTwips?: number;
   readonly indentRightTwips?: number;
   readonly indentFirstLineTwips?: number;
+  readonly line?: number;
+  readonly lineRule?: LineSpacingRule;
   readonly keepNext?: boolean;
   readonly keepLines?: boolean;
   readonly pageBreakBefore?: boolean;
@@ -466,75 +469,17 @@ const spliceText = (
   return false;
 };
 
-export type RevisionEvent = 'ins' | 'del' | 'moveFrom' | 'moveTo';
-
-export interface RevisionMark {
-  readonly author: string;
-  readonly date: string;
-  readonly id: number;
-  readonly event?: RevisionEvent | undefined;
-}
-
-const REVISION_KIND_ATTRIBUTE = 'author';
-
-const revisionElement = (
-  parent: XmlElement,
-  kind: RevisionEvent,
-  mark: RevisionMark,
-): XmlElement => {
-  const element = createWElement(parent, kind);
-  setWAttr(element, 'id', String(mark.id));
-  setWAttr(element, 'author', mark.author);
-  setWAttr(element, 'date', mark.date);
-  element.selfClosing = false;
-  return element;
-};
-
-const sameAuthor = (element: XmlElement, mark: RevisionMark): boolean =>
-  isWElement(element) && wAttr(element, REVISION_KIND_ATTRIBUTE) === mark.author;
-
-const wrapInRevision = (
-  parent: XmlElement,
-  index: number,
-  run: XmlElement,
-  event: RevisionEvent,
-  mark: RevisionMark,
-): void => {
-  const previous = parent.children[index - 1];
-  if (
-    previous !== undefined &&
-    previous.kind === 'element' &&
-    isWElement(previous, event) &&
-    sameAuthor(previous, mark)
-  ) {
-    previous.children.push(run);
-    run.parent = previous;
-    removeFromParent(parent, run);
-    return;
-  }
-  const wrapper = revisionElement(parent, event, mark);
-  insertChild(parent, index, wrapper);
-  wrapper.children.push(run);
-  run.parent = wrapper;
-  removeFromParent(parent, run);
-};
-
-const removeFromParent = (parent: XmlElement, child: XmlNode): void => {
-  parent.children = parent.children.filter((node) => node !== child);
-};
-
 export const insertTextAt = (
   model: DocumentModel,
   paragraph: XmlElement,
   offset: number,
   text: string,
   patch?: RunFormatPatch,
-  revision?: RevisionMark | undefined,
 ): boolean => {
   if (text === '' && patch === undefined) return false;
   const total = paragraphLength(model, paragraph);
   const at = Math.max(0, Math.min(total, offset));
-  if (patch === undefined && revision === undefined && spliceText(model, paragraph, at, text)) {
+  if (patch === undefined && spliceText(model, paragraph, at, text)) {
     return true;
   }
   const point = insertionPoint(model, paragraph, at);
@@ -542,9 +487,6 @@ export const insertTextAt = (
   const run = insertRunAt(point.parent, point.index, point.properties);
   appendText(run, text);
   if (patch !== undefined) applyRunPatchToElement(run, patch);
-  if (revision !== undefined) {
-    wrapInRevision(point.parent, point.index, run, revision.event ?? 'ins', revision);
-  }
   model.context.forgetSubtree(paragraph);
   return true;
 };
@@ -606,37 +548,11 @@ const deleteFromRun = (run: XmlElement, start: number, end: number): void => {
   if (run.children.length === 0) removeElement(run);
 };
 
-const markRunDeleted = (run: XmlElement, mark: RevisionMark): void => {
-  const parent = run.parent;
-  if (parent === undefined) return;
-  const index = indexOfChild(parent, run);
-  for (const child of run.children) {
-    if (child.kind !== 'element' || !isWElement(child, 't')) continue;
-    const value = textOfElement(child);
-    const replacement = createWElement(run, 'delText');
-    setElementText(replacement, value);
-    replacement.parent = run;
-    run.children[run.children.indexOf(child)] = replacement;
-  }
-  if (run.children.length === 0) return;
-  const wrapper = revisionElement(parent, mark.event ?? 'del', mark);
-  insertChild(parent, index, wrapper);
-  wrapper.children.push(run);
-  run.parent = wrapper;
-  removeFromParent(parent, run);
-};
-
-const isOwnInsertion = (run: XmlElement, mark: RevisionMark): boolean => {
-  const parent = run.parent;
-  return parent !== undefined && isWElement(parent, 'ins') && sameAuthor(parent, mark);
-};
-
 export const deleteRangeIn = (
   model: DocumentModel,
   paragraph: XmlElement,
   start: number,
   end: number,
-  revision?: RevisionMark | undefined,
 ): boolean => {
   if (end <= start) return false;
   const spans = [...runSpans(model, paragraph)];
@@ -645,66 +561,7 @@ export const deleteRangeIn = (
     const from = Math.max(span.start, start);
     const to = Math.min(span.end, end);
     if (to <= from) continue;
-    if (revision === undefined) {
-      deleteFromRun(span.element, from - span.start, to - span.start);
-      changed = true;
-      continue;
-    }
-    if (isOwnInsertion(span.element, revision)) {
-      deleteFromRun(span.element, from - span.start, to - span.start);
-      changed = true;
-      continue;
-    }
-    recordDeletionIn(span.element, from - span.start, to - span.start, revision);
-    changed = true;
-  }
-  if (changed) model.context.forgetSubtree(paragraph);
-  return changed;
-};
-
-const recordDeletionIn = (
-  run: XmlElement,
-  start: number,
-  end: number,
-  mark: RevisionMark,
-): void => {
-  const total = contentLength(run);
-  const from = Math.max(0, Math.min(total, start));
-  const to = Math.max(from, Math.min(total, end));
-  if (to <= from) return;
-  splitRunAt(run, to);
-  const target = from === 0 ? run : splitRunAt(run, from);
-  if (target === undefined) return;
-  markRunDeleted(target, mark);
-};
-
-export const wrapRangeAsRevision = (
-  model: DocumentModel,
-  paragraph: XmlElement,
-  start: number,
-  end: number,
-  mark: RevisionMark,
-): boolean => {
-  const event = mark.event ?? 'ins';
-  const covered: XmlElement[] = [];
-  for (const span of runSpans(model, paragraph)) {
-    const from = Math.max(span.start, start);
-    const to = Math.min(span.end, end);
-    if (to <= from) continue;
-    if (from <= span.start && to >= span.end) {
-      covered.push(span.element);
-      continue;
-    }
-    const piece = from <= span.start ? span.element : splitRunAt(span.element, from - span.start);
-    if (piece === undefined) continue;
-    if (to - from < contentLength(piece)) splitRunAt(piece, to - from);
-    covered.push(piece);
-  }
-  let changed = false;
-  for (const run of covered) {
-    const parent = run.parent;
-    if (parent === undefined || isWElement(parent, event)) continue;
-    wrapInRevision(parent, indexOfChild(parent, run), run, event, mark);
+    deleteFromRun(span.element, from - span.start, to - span.start);
     changed = true;
   }
   if (changed) model.context.forgetSubtree(paragraph);
@@ -969,7 +826,15 @@ export const setParagraphProperties = (paragraph: XmlElement, patch: ParagraphFo
   if (patch.spaceAfterTwips !== undefined) props.spacing.after = twip(patch.spaceAfterTwips);
   if (patch.indentLeftTwips !== undefined) props.indentation.left = twip(patch.indentLeftTwips);
   if (patch.indentRightTwips !== undefined) props.indentation.right = twip(patch.indentRightTwips);
-  if (patch.indentFirstLineTwips !== undefined) props.indentation.firstLine = twip(patch.indentFirstLineTwips);
+  if (patch.indentFirstLineTwips !== undefined) {
+    const first = patch.indentFirstLineTwips;
+    props.indentation.firstLine = first < 0 ? undefined : twip(first);
+    props.indentation.hanging = first < 0 ? twip(-first) : undefined;
+  }
+  if (patch.line !== undefined) {
+    props.spacing.line = patch.line;
+    props.spacing.lineRule = patch.lineRule ?? 'auto';
+  }
   if (patch.keepNext !== undefined) props.keepNext = patch.keepNext;
   if (patch.keepLines !== undefined) props.keepLines = patch.keepLines;
   if (patch.pageBreakBefore !== undefined) props.pageBreakBefore = patch.pageBreakBefore;

@@ -26,7 +26,7 @@ import { clearObjectSelection, findObjectBox, objectBoxAt, objectPageOf, objectS
 import { tableIndentOf } from './areas/table-format.js';
 import { cellTrailOf } from './scope.js';
 import type { EditSelection } from './selection.js';
-import { isCollapsed, rangeAsDocRange } from './selection.js';
+import { selectionOf, isCollapsed, rangeAsDocRange } from './selection.js';
 import type { EditSession } from './session.js';
 import type { DragPoint } from './view/drag.js';
 import { startDrag } from './view/drag.js';
@@ -39,8 +39,20 @@ import type { TableEdge } from './view/table-edges.js';
 import { anchorPointOf, resizeColumns, resizeRow, tableEdgeAt } from './view/table-edges.js';
 import { wordAt } from './words.js';
 import { spanText } from './positions.js';
+import { blocksOf } from './placeholders/blocks.js';
+import type { TemplateBlock } from './placeholders/blocks.js';
+import type { PlaceholderBook } from './placeholders/book.js';
+import { paintOutlines } from './placeholders/outline.js';
+import { closedMarkerAt } from './placeholders/trigger.js';
+import { unitAround } from './units.js';
+
+export interface Highlights {
+  readonly ranges: readonly DocRange[];
+  readonly active: number;
+}
 
 export interface InputHost {
+  readonly highlights: Highlights;
   readonly root: HTMLElement;
   readonly rendered: HTMLElement;
   readonly commands: CommandRegistry;
@@ -48,11 +60,14 @@ export interface InputHost {
   readonly selection: EditSelection;
   readonly zoom: number;
   readonly editable: boolean;
+  readonly placeholders: PlaceholderBook;
+  readonly keyFilters: ReadonlySet<(event: KeyboardEvent) => boolean>;
 }
 
 export interface InputHandle {
   refresh(): void;
   reveal(): void;
+  show(pos: DocPos): void;
   focus(): void;
   readonly focused: boolean;
   dispose(): void;
@@ -190,6 +205,10 @@ export const attachInput = (host: InputHost): InputHandle => {
     width: '1px',
     'background-color': 'var(--docier-accent, #1a73e8)',
   });
+  const highlightLayer = owner.createElement('div');
+  highlightLayer.className = 'docier-highlights';
+  const outlineLayer = owner.createElement('div');
+  outlineLayer.className = 'docier-blocks';
   const regionEdge = owner.createElement('div');
   regionEdge.className = 'docier-region-edge';
   styleOf(regionEdge, {
@@ -203,6 +222,8 @@ export const attachInput = (host: InputHost): InputHandle => {
   overlay.append(
     regionStyle,
     regionEdge,
+    outlineLayer,
+    highlightLayer,
     selectionLayer,
     composing,
     caret.element,
@@ -329,6 +350,52 @@ export const attachInput = (host: InputHost): InputHandle => {
     );
   };
 
+  const paintHighlights = (): void => {
+    const session = host.session;
+    const { ranges, active } = host.highlights;
+    if (session === undefined || ranges.length === 0) {
+      highlightLayer.replaceChildren();
+      return;
+    }
+    const range = geometry.visible(scroller());
+    const pages = { from: Math.max(0, range.from - 1), to: range.to + 1 };
+    highlightLayer.replaceChildren(
+      ...ranges.flatMap((found, at) => {
+        const page = session.index.stopAt(found.start, 'downstream')?.page ?? -1;
+        if (page < pages.from || page > pages.to) return [];
+        const colour =
+          at === active
+            ? 'var(--docier-find-active, rgba(255,150,50,.6))'
+            : 'var(--docier-find, rgba(255,220,0,.4))';
+        return selectionBoxes(session, selectionOf(found.start, found.end), geometry, pages).map(
+          (box) => {
+            const node = owner.createElement('div');
+            node.style.cssText = `position:absolute;left:${px(box.left)};top:${px(box.top)};width:${px(box.width)};height:${px(box.height)};background-color:${colour}`;
+            return node;
+          },
+        );
+      }),
+    );
+  };
+
+  let blocksAt = -1;
+  let blocks: readonly TemplateBlock[] = [];
+  const paintBlocks = (): void => {
+    const session = host.session;
+    if (session === undefined || host.placeholders.settings.mode === 'stored') {
+      outlineLayer.replaceChildren();
+      return;
+    }
+    if (blocksAt !== session.revision) {
+      blocks = blocksOf(session, host.placeholders);
+      blocksAt = session.revision;
+    }
+    if (blocks.length === 0 && outlineLayer.childElementCount === 0) return;
+    const range = geometry.visible(scroller());
+    const pages = { from: Math.max(0, range.from - 1), to: range.to + 1 };
+    outlineLayer.replaceChildren(...paintOutlines(owner, session, geometry, blocks, pages));
+  };
+
   const paintComposition = (): void => {
     const session = host.session;
     if (composition === undefined || session === undefined || composition.end <= composition.start) {
@@ -418,23 +485,19 @@ export const attachInput = (host: InputHost): InputHandle => {
     markStory();
     paintCaret();
     paintSelection();
+    paintBlocks();
+    paintHighlights();
     paintComposition();
     paintObject();
     caret.restart();
     if (focused()) fillField();
   };
 
-  const scrollToFocus = (): void => {
+  const scrollTo = (pos: DocPos, at?: number): void => {
     const pane = scroller();
     const session = host.session;
     if (pane === undefined || session === undefined) return;
-    const placed = placedCaret(
-      session,
-      geometry,
-      host.selection.focus,
-      host.selection.affinity,
-      host.selection.page,
-    );
+    const placed = placedCaret(session, geometry, pos, host.selection.affinity, at);
     const area = pane.getBoundingClientRect();
     if (placed === undefined || area.height <= 0) return;
     const base = host.rendered.getBoundingClientRect();
@@ -447,6 +510,10 @@ export const attachInput = (host: InputHost): InputHandle => {
     if (pane.scrollWidth <= pane.clientWidth) return;
     if (left < area.left + margin) pane.scrollLeft -= area.left + margin - left;
     else if (left > area.right - margin) pane.scrollLeft += left - (area.right - margin);
+  };
+
+  const scrollToFocus = (): void => {
+    scrollTo(host.selection.focus, host.selection.page);
   };
 
   const dropObject = (): void => {
@@ -825,6 +892,19 @@ export const attachInput = (host: InputHost): InputHandle => {
     return id === '' ? undefined : safeLink(host.session?.model.relationshipTarget(id));
   };
 
+  const chipUnder = (located: LocatedPoint): DocRange | undefined => {
+    const session = host.session;
+    if (session === undefined || !located.inside) return undefined;
+    const { x, y } = located.point;
+    const line = session.index
+      .linesOnPage(located.page.index, activeStory())
+      .find((entry) => y >= entry.box.y && y <= entry.box.y + entry.box.height);
+    const run = line?.fragment.runs.find(
+      (entry) => entry.token !== undefined && x >= entry.x && x <= entry.x + entry.width,
+    );
+    return run === undefined ? undefined : unitAround(session, run.source.start, 'after');
+  };
+
   const enterRegion = (region: 'header' | 'footer', located: LocatedPoint): void => {
     run(`insert.${region}`, { page: located.page.index });
     const hit = hitIn(located);
@@ -916,6 +996,12 @@ export const attachInput = (host: InputHost): InputHandle => {
       if (!inSelection(hit) && !overSelection(event)) {
         run('selection.setCaret', { pos: hit.pos, page: hit.page });
       }
+      return;
+    }
+    const chip = event.shiftKey || count === 3 ? undefined : chipUnder(located);
+    if (chip !== undefined) {
+      setRange(chip.start, chip.end, hit.page);
+      if (host.editable) movePiece(event, chip, () => undefined);
       return;
     }
     if (event.shiftKey) {
@@ -1036,6 +1122,7 @@ export const attachInput = (host: InputHost): InputHandle => {
     if (edge !== undefined) return edge.kind === 'row' ? 'row-resize' : 'col-resize';
     if ((event.ctrlKey || event.metaKey) && linkAt(event) !== undefined) return 'pointer';
     if (inLineMargin(located)) return 'default';
+    if (chipUnder(located) !== undefined) return 'pointer';
     return 'text';
   };
 
@@ -1101,6 +1188,11 @@ export const attachInput = (host: InputHost): InputHandle => {
   listen<KeyboardEvent>(field, 'keydown', (event) => {
     plainPaste = (event.ctrlKey || event.metaKey) && event.shiftKey && keyNameOf(event) === 'v';
     if (event.defaultPrevented || event.isComposing || event.key === 'Process') return;
+    for (const filter of host.keyFilters) {
+      if (!filter(event)) continue;
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Escape') {
       onEscape(event);
       return;
@@ -1133,8 +1225,17 @@ export const attachInput = (host: InputHost): InputHandle => {
     run(action.command, action.args);
   });
 
+  const closeMarker = (): void => {
+    const session = host.session;
+    if (session === undefined || host.placeholders.settings.mode === 'stored') return;
+    const marker = closedMarkerAt(session, host.selection);
+    if (marker === undefined) return;
+    run('placeholder.insert', { key: marker.query, replace: marker.range });
+  };
+
   const typeText = (text: string): void => {
     run('edit.insertText', { text });
+    if (text.endsWith('}')) closeMarker();
     if (text === ' ' && host.commands.isEnabled(`${PREFIX}edit.autoformat`)) run('edit.autoformat');
   };
 
@@ -1254,12 +1355,16 @@ export const attachInput = (host: InputHost): InputHandle => {
     host.root.ownerDocument,
     'scroll',
     () => {
-      if (isCollapsed(host.selection) || frame !== undefined || view === null) return;
+      const idle =
+        isCollapsed(host.selection) && blocks.length === 0 && host.highlights.ranges.length === 0;
+      if (idle || frame !== undefined || view === null) return;
       frame = view.requestAnimationFrame(() => {
         frame = undefined;
         const range = geometry.visible(scroller());
         if (`${String(Math.max(0, range.from - 1))}:${String(range.to + 1)}` !== paintedRange) {
           paintSelection();
+          paintBlocks();
+          paintHighlights();
         }
       });
     },
@@ -1281,6 +1386,9 @@ export const attachInput = (host: InputHost): InputHandle => {
     reveal: () => {
       refresh();
       scrollToFocus();
+    },
+    show: (pos) => {
+      scrollTo(pos);
     },
     focus: () => {
       focus();

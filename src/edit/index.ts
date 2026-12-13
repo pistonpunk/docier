@@ -36,13 +36,12 @@ export { objectSelectionOf } from './objects.js';
 export type { RevisionDecision, RevisionSite } from './revisions.js';
 export { resolveAllRevisions, resolveRevision, revisionAt, revisionKindOf } from './revisions.js';
 export type { AreaHost, AreaSpec } from './areas/support.js';
-export { areaCommands, installAreaCommands, unsupportedIds } from './areas/index.js';
+export { areaCommands, installAreaCommands } from './areas/index.js';
 export {
   insertCommands,
   pageCommands,
   paragraphCommands,
   styleCommands,
-  unsupportedCommands,
 } from './areas/index.js';
 export type { ParagraphFormatPatch, RunFormatPatch } from './mutation.js';
 export * from './clipboard/index.js';

@@ -18,12 +18,13 @@ import { serializeXmlNode } from '../../ooxml/xml/index.js';
 import type { SectionProperties } from '../../model/index.js';
 import { SectionProperties as SectionPropertiesClass } from '../../model/index.js';
 import type { EditCommandHost } from '../commands.js';
+import type { PlaceholderBook } from '../placeholders/book.js';
 import type { EditSelection } from '../selection.js';
 import { selectedSlots } from '../scope.js';
 import type { ParagraphSlot } from '../session.js';
 
 export interface AreaHost extends EditCommandHost {
-  readonly tokenizationEnabled: boolean;
+  readonly placeholders: PlaceholderBook;
 }
 
 export const NO_DOCUMENT: LocalizedString = 'No document is loaded';

@@ -46,6 +46,7 @@ import type {
 import type { HeaderFooterSlot, RegionLayout } from './header-footer.js';
 import { HEADER_FOOTER_VARIANTS, layoutCachedRegion, layoutRegion, resolveHeaderFooterPlan, storyLayoutOf } from './header-footer.js';
 import type { PageFieldValues } from './fields.js';
+import type { PlaceholderView } from './placeholders.js';
 import { maxMp, minMp } from '../units/index.js';
 import { SectionProperties } from '../model/index.js';
 import { borderSetOf } from './table-borders.js';
@@ -68,6 +69,7 @@ export interface LayoutOptions {
   readonly widowControl?: boolean;
   readonly storyId?: string;
   readonly showMarks?: boolean;
+  readonly placeholders?: PlaceholderView | undefined;
 }
 
 const rectOf = (x: Mp, y: Mp, width: Mp, height: Mp): Rect => ({ x, y, width, height });
@@ -225,6 +227,7 @@ export const layoutDocument = (
     defaultTabStop: defaultTabStopMp,
     theme,
     cache,
+    placeholders: options.placeholders,
   });
   const sections: readonly Section[] = flowSections(
     buildSections(ingested, diagnostics),
@@ -428,6 +431,7 @@ export const layoutDocument = (
         defaultTabStop: defaultTabStopMp,
         diagnostics,
         marks: showMarks,
+        placeholders: options.placeholders,
       },
       cache,
     );

@@ -126,8 +126,8 @@ const sameAnnotation = (left: RunAnnotation, right: RunAnnotation): boolean =>
   left.link?.anchor === right.link?.anchor &&
   left.commentIds.length === right.commentIds.length &&
   left.commentIds.every((id, at) => id === right.commentIds[at]) &&
-  left.token?.key === right.token?.key &&
-  left.token?.placeholder === right.token?.placeholder;
+  left.token?.id === right.token?.id &&
+  left.token?.state === right.token?.state;
 
 const sameRun = (previous: LineRun, atom: Atom, base: number): boolean =>
   previous.paint === atom.paint &&

@@ -1,6 +1,7 @@
 import './styles.css';
 
 import { createEditor, ui, packageImageProvider } from 'docier';
+import { demoCatalogue } from './template.js';
 import type { Diagnostic, EditorHandle, LayoutEnd } from 'docier';
 import { exportPdf } from 'docier/pdf';
 import type { TextMeasurer } from 'docier/layout';
@@ -98,6 +99,8 @@ panel.add({
   source: 'example/src/main.ts',
 });
 
+const templateMode = new URLSearchParams(location.search).has('template');
+
 let handle: EditorHandle;
 try {
   handle = createEditor(
@@ -106,6 +109,7 @@ try {
       ui: { chrome: 'full', ariaLabel: 'docier demo document' },
       layout: { measurer },
       document: { docId: 'docier-demo', autoFocus: true },
+      tokenization: { enabled: templateMode },
       permissions: { readOnly: false, allow: [], regionEnforcement: false },
       export: { fontMissing: 'fallback' },
       debug: { logCommands: true, includeValues: true },
@@ -169,6 +173,8 @@ try {
   });
   throw error;
 }
+
+if (templateMode) handle.placeholders.update({ catalogue: demoCatalogue });
 
 let chrome: ui.ChromeHandle | undefined;
 try {

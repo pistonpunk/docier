@@ -16,6 +16,7 @@ export interface LaidLine {
   readonly start: number;
   readonly end: number;
   readonly placed: readonly PlacedAtom[];
+  readonly hanging: readonly PlacedAtom[];
   readonly prefix: readonly PlacedAtom[];
   readonly geometry: LineGeometry;
   readonly justified: boolean;
@@ -255,6 +256,12 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
       if (alignmentShift !== 0) placed = shiftPlaced(placed, alignmentShift);
     }
 
+    const resume = breaks[index + 1]?.start ?? measured.length;
+    const hanging =
+      line.forced === 'none' && resume > line.end
+        ? placeAtoms(measured, line.end, resume, lineEndOf(placed, mp(lineOrigin + alignmentShift)), request.context)
+        : [];
+
     const pushed = mp(lineOrigin - fallbackBand.origin);
     const prefix =
       index === 0 && numbering !== undefined
@@ -269,6 +276,7 @@ export const assembleParagraph = (request: AssembleRequest): readonly LaidLine[]
       start: line.start,
       end: line.end,
       placed,
+      hanging,
       prefix,
       geometry: geometryOfPlaced(withPrefix, request.fallbackBox, geometryOrigin),
       lead: mp(0),

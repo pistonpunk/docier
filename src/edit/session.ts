@@ -1,6 +1,4 @@
-import type { RevisionEvent, RevisionMark } from './mutation.js';
 import { dissolveBreak } from './page/section-model.js';
-import { wrapRangeAsRevision } from './mutation.js';
 import type { CellRef, DocPos, DocRange, LayoutResult, StoryId } from '../layout/index.js';
 import { docPos, layoutDocument } from '../layout/index.js';
 import { LayoutCache } from '../layout/cache.js';
@@ -141,9 +139,7 @@ export interface EditSession {
   insertText(range: DocRange, text: string, patch?: RunFormatPatch): boolean;
   insertBreak(range: DocRange, kind?: 'line' | 'page' | 'column'): boolean;
   insertTab(range: DocRange): boolean;
-  deleteRange(range: DocRange, mark?: RevisionMark): boolean;
-  revisionMark(event: RevisionEvent): RevisionMark;
-  markRange(range: DocRange, mark: RevisionMark): boolean;
+  deleteRange(range: DocRange): boolean;
   splitAt(pos: DocPos): boolean;
   joinAt(pos: DocPos): boolean;
   joinWithPrevious(pos: DocPos): boolean;
@@ -546,31 +542,10 @@ const pairContainers = (
   return { entries, aligned };
 };
 
-export interface EditIdentity {
-  readonly name: string;
-  readonly initials: string;
-}
-
-export const DEFAULT_IDENTITY: EditIdentity = { name: 'docier', initials: 'D' };
-
 export const createEditSession = (
   model: DocumentModel,
   initialLayoutOptions: LayoutOptions = {},
-  identity: EditIdentity = DEFAULT_IDENTITY,
 ): EditSession => {
-  let author = identity;
-  let nextRevisionId = 1;
-
-  const revisionFor = (event: RevisionEvent = 'ins'): RevisionMark | undefined => {
-    if (model.settings?.trackChanges !== true) return undefined;
-    nextRevisionId += 1;
-    return {
-      author: author.name,
-      date: new Date().toISOString(),
-      id: nextRevisionId,
-      event,
-    };
-  };
   const shadows = new ShadowStore();
   const cache = new LayoutCache(shadows);
   const texts = new WeakMap<XmlElement, { readonly shadow: number; readonly text: string }>();
@@ -788,31 +763,6 @@ export const createEditSession = (
     },
     spansContainers,
     crossing,
-    revisionMark: (event) => {
-      nextRevisionId += 1;
-      return {
-        author: author.name,
-        date: new Date().toISOString(),
-        id: nextRevisionId,
-        event,
-      };
-    },
-    markRange: (range, mark) => {
-      const bounds = splitBoundaries(range);
-      if (bounds === undefined) return false;
-      const first = bounds.first;
-      const last = bounds.last;
-      let changed = false;
-      for (const slot of slots()) {
-        if (slot.container !== first.slot.container) continue;
-        if (slot.index < first.slot.index || slot.index > last.slot.index) continue;
-        const from = slot.index === first.slot.index ? first.offset : 0;
-        const to = slot.index === last.slot.index ? last.offset : slot.length;
-        if (wrapRangeAsRevision(model, slot.element, from, to, mark)) changed = true;
-      }
-      if (changed) markMutated(bodyStoryId);
-      return changed;
-    },
     insertText: (range, text, patch) => {
       const target = resolve(range.start);
       if (target === undefined || text === '') return false;
@@ -822,7 +772,6 @@ export const createEditSession = (
         target.offset,
         text,
         patch,
-        revisionFor(),
       );
       if (changed) markMutated(target.slot.story);
       return changed;
@@ -841,7 +790,7 @@ export const createEditSession = (
       if (changed) markMutated(target.slot.story);
       return changed;
     },
-    deleteRange: (range, mark) => {
+    deleteRange: (range) => {
       if ((range.end as number) <= (range.start as number)) return false;
       const bounds = splitBoundaries(range);
       if (bounds === undefined) return false;
@@ -849,9 +798,7 @@ export const createEditSession = (
       const first = bounds.first;
       const last = bounds.last;
       if (first.slot.container !== last.slot.container) return false;
-      const revision = mark ?? revisionFor('del');
       const wholeParagraphs =
-        revision === undefined &&
         first.slot.index !== last.slot.index &&
         first.offset === 0 &&
         last.offset === 0 &&
@@ -869,7 +816,7 @@ export const createEditSession = (
       }
       const changed =
         first.slot.index === last.slot.index
-          ? deleteRangeIn(model, first.slot.element, first.offset, last.offset, revision)
+          ? deleteRangeIn(model, first.slot.element, first.offset, last.offset)
           : (() => {
               const bridged = [...list].filter(
                 (slot) =>
@@ -882,9 +829,8 @@ export const createEditSession = (
                 first.slot.element,
                 first.offset,
                 first.slot.length,
-                revision,
               );
-              const head = deleteRangeIn(model, last.slot.element, 0, last.offset, revision);
+              const head = deleteRangeIn(model, last.slot.element, 0, last.offset);
               for (const slot of bridged) {
                 const element = slot.element;
                 const parent = element.parent;

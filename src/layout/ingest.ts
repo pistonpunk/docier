@@ -7,6 +7,7 @@ import type {
   LevelJustification,
   LevelSuffix,
   Paragraph,
+  Run,
   RunContent,
   Story,
 } from '../model/index.js';
@@ -37,6 +38,8 @@ import { layeredFormatOf } from './paragraph-layers.js';
 import { Hasher } from './hash.js';
 import type { PageFieldType, PageFieldValues } from './fields.js';
 import { fieldSubstitutions, pageFieldText, pageFieldTypeOf } from './fields.js';
+import type { Chip, PlaceholderView, ShownPlaceholder } from './placeholders.js';
+import { chipControlOf, chipsCurrent, piecesOf } from './placeholders.js';
 import type { LayoutCache } from './cache.js';
 import type { DocPos, ForcedBreak, LayoutDiagnostic, ObjectPlacement } from './types.js';
 import { docPos } from './types.js';
@@ -58,6 +61,7 @@ export interface IngestedItem {
   readonly object: ObjectPlacement | undefined;
   readonly noteId: number | undefined;
   readonly drawing: XmlElement | undefined;
+  readonly length?: number | undefined;
 }
 
 export interface IngestedRun {
@@ -118,12 +122,13 @@ export interface IngestOptions {
   readonly hash?: Hasher;
   readonly cache?: LayoutCache | undefined;
   readonly scope?: string | undefined;
+  readonly placeholders?: PlaceholderView | undefined;
 }
 
 const MARK_POSITION = 1;
 
 export const ingestedItemLength = (item: IngestedItem): number =>
-  item.kind === 'text' ? item.text.length : 1;
+  item.length ?? (item.kind === 'text' ? item.text.length : 1);
 
 const forcedBreakOf = (content: BreakContent): ForcedBreak => {
   const breakKind = content.breakKind;
@@ -272,6 +277,7 @@ export interface ParagraphIngest {
   readonly hasTextBoxes: boolean;
   readonly textBoxes: ReadonlyMap<string, XmlElement>;
   readonly diagnostics: readonly LayoutDiagnostic[];
+  readonly chips: readonly Chip[];
 }
 
 const requiresReason = (choice: AlternateChoice): string => {
@@ -464,7 +470,8 @@ export const ingestParagraph = (
       known.view === paragraph &&
       known.shadow === shadow &&
       known.context === context &&
-      known.fields === fieldKeyOf(known.ingested.fieldTypes, options.pageFields)
+      known.fields === fieldKeyOf(known.ingested.fieldTypes, options.pageFields) &&
+      chipsCurrent(known.ingested.chips, options.placeholders)
     ) {
       ingested = known.ingested;
     } else {
@@ -551,6 +558,45 @@ const ingestContent = (
   }
 
   const annotations = annotateRuns(paragraph.children());
+  const chips: Chip[] = [];
+  const view = options.placeholders;
+
+  const storedLength = (run: Run, format: RunFormat): number => {
+    let length = 0;
+    for (const content of resolvedRunContents(model.context, run.contents())) {
+      const item = itemFromContent(content, format, start, options.scope);
+      if (item !== undefined) length += ingestedItemLength(item);
+    }
+    return length;
+  };
+
+  const chipItems = (
+    control: XmlElement,
+    shown: ShownPlaceholder,
+    format: RunFormat,
+  ): readonly IngestedItem[] => {
+    const total = paragraph
+      .runs()
+      .filter((run) => chipControlOf(run) === control)
+      .reduce((sum, run) => sum + storedLength(run, format), 0);
+    if (total === 0) return [];
+    const family = format.requestedFamily;
+    if (shown.drawing !== undefined) {
+      const placement = objectPlacementOf(shown.drawing, undefined, undefined);
+      const object = placement === undefined ? undefined : { ...placement, objectId: '' };
+      const item = itemOf('object', '', family, format.size, docPos(cursor), 'none', 0, object);
+      return [{ ...item, length: total }];
+    }
+    let at = cursor;
+    return piecesOf(shown.text, total).map((piece): IngestedItem => {
+      const item =
+        piece.text === undefined
+          ? itemOf('break', '', family, format.size, docPos(at), 'line', 0)
+          : itemOf('text', piece.text, family, format.size, docPos(at), 'none', 0);
+      at += piece.length;
+      return { ...item, length: piece.length };
+    });
+  };
 
   for (const run of paragraph.runs()) {
     const resolvedRun = model.resolveRunProperties(paragraph, run.properties.element);
@@ -586,6 +632,34 @@ const ingestContent = (
       }
       absorb(itemFromContent(content, runFormat, docPos(cursor), options.scope));
     };
+
+    const control = runFormat.hidden ? undefined : chipControlOf(run);
+    if (control !== undefined) {
+      const known = chips.find((chip) => chip.control === control);
+      if (known?.shown !== undefined) continue;
+      const shown = known === undefined ? view?.show(control) : undefined;
+      if (known === undefined) chips.push({ control, shown });
+      if (shown !== undefined) {
+        const annotation = annotations.get(run) ?? NO_ANNOTATION;
+        for (const item of chipItems(control, shown, runFormat)) {
+          if (item.kind === 'object') hasDrawings = true;
+          items.push(item);
+          cursor += ingestedItemLength(item);
+        }
+        if (items.length === 0) continue;
+        runs.push({
+          format: runFormat,
+          items,
+          docStart: runStart,
+          docEnd: docPos(cursor),
+          annotation:
+            annotation.token === undefined
+              ? annotation
+              : { ...annotation, token: { ...annotation.token, state: shown.state } },
+        });
+        continue;
+      }
+    }
 
     const suppressed = runFormat.hidden || substitution?.suppressed.has(run) === true;
     if (!suppressed) {
@@ -664,6 +738,7 @@ const ingestContent = (
     hasTextBoxes: hasTextBox,
     textBoxes,
     diagnostics,
+    chips,
   };
 };
 

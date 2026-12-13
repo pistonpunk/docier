@@ -357,7 +357,7 @@ export const buildPositionIndex = (result: LayoutResult): PositionIndex => {
       }
     }
     if (affinity === 'downstream') {
-      return exactFirst ?? after ?? edgeStop(at + 1, 1) ?? before ?? edgeStop(at - 1, -1);
+      return exactFirst ?? after ?? before ?? edgeStop(at + 1, 1) ?? edgeStop(at - 1, -1);
     }
     return exactLast ?? before ?? after ?? edgeStop(at - 1, -1) ?? edgeStop(at + 1, 1);
   };

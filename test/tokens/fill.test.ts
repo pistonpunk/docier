@@ -1,344 +1,159 @@
 import { describe, expect, it } from 'vitest';
 
-import type { DocumentModel } from '../../src/model/index.js';
 import { childElements, isWElement } from '../../src/model/index.js';
-import { scanTokens } from '../../src/tokens/binding.js';
-import { createCatalogueIndex } from '../../src/tokens/catalogue.js';
-import { fillDocument } from '../../src/tokens/fill.js';
-import type { FillOutcome } from '../../src/tokens/fill.js';
-import { insertToken } from '../../src/tokens/insert.js';
-import type { IssueCode, TokenCatalogue, TokenData } from '../../src/tokens/types.js';
-import {
-  bodyOf,
-  catalogueOf,
-  field,
-  openModel,
-  paragraphText,
-  paragraphsOf,
-  run,
-  textOf,
-  tokenElements,
-  wrap,
-} from './support.js';
+import type { DocumentModel } from '../../src/model/index.js';
+import { serializeXmlNode } from '../../src/ooxml/xml/index.js';
+import { fillTemplate, flattenTemplate, listTemplateTokens, openTemplate } from '../../src/tokens/headless.js';
+import { prepareTemplate } from '../../src/tokens/markers.js';
+import { scanTokens } from '../../src/tokens/scan.js';
+import type { TokenData } from '../../src/tokens/types.js';
+import { bodyOf, catalogueOf, field, openModel, paragraphText, textOf } from './support.js';
 
-const GREETING = 'Dear , welcome to the company.';
+const PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-const build = async (
-  catalogue: TokenCatalogue,
-  data: TokenData,
-  body: string = bodyOf(paragraphText(GREETING)),
-  key = 'employee.surname',
-  offset = 5,
-  label = 'Nume',
-): Promise<{ readonly model: DocumentModel; readonly outcome: FillOutcome }> => {
-  const model = await openModel({ body });
-  const paragraph = paragraphsOf(model)[0];
-  if (paragraph === undefined) throw new Error('the fixture has no paragraph');
-  insertToken({ model, paragraph, offset, key, kind: 'field', label, content: label });
-  const index = createCatalogueIndex(catalogue);
-  const outcome = fillDocument({
-    model,
-    data,
-    index,
-    locale: 'ro-RO',
-    fallbackLocale: 'en-US',
-    mode: 'document',
-    trigger: '{{',
-    tokens: scanTokens(model),
-  });
-  return { model, outcome };
-};
+let ids = 10;
+const sdt = (tag: string, inner: string): string =>
+  `<w:sdt><w:sdtPr><w:tag w:val="${tag}"/><w:id w:val="${String((ids += 1))}"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+const word = (text: string, properties = ''): string =>
+  `<w:r>${properties === '' ? '' : `<w:rPr>${properties}</w:rPr>`}<w:t xml:space="preserve">${text}</w:t></w:r>`;
+const chip = (key: string, properties = ''): string => sdt(`docier:field:${key}`, word(key, properties));
+const line = (...inner: readonly string[]): string => `<w:p>${inner.join('')}</w:p>`;
+const row = (...cells: readonly string[]): string =>
+  `<w:tr>${cells.map((cell) => `<w:tc>${cell}</w:tc>`).join('')}</w:tr>`;
 
-const codesOf = (outcome: FillOutcome): readonly IssueCode[] =>
-  outcome.summary.issues.map((issue) => issue.code);
-
-const keysOf = (outcome: FillOutcome): readonly (string | undefined)[] =>
-  outcome.summary.issues.map((issue) => issue.key);
-
-const paragraphText2 = (model: DocumentModel, index: number): string => {
-  const paragraph = paragraphsOf(model)[index];
-  return paragraph === undefined ? '' : textOf(paragraph);
-};
-
-const CATALOGUE = catalogueOf([
-  field('employee.surname', { label: { en: 'Surname', ro: 'Nume' } }),
-  field('employee.hireDate', { type: 'date', label: { en: 'Hire date', ro: 'Data angajării' } }),
-  field('contract.salary', { type: 'currency', label: { en: 'Salary', ro: 'Salariu' } }),
-  field('contract.notice', { required: true, label: { en: 'Notice', ro: 'Preaviz' } }),
-]);
-
-describe('fill', () => {
-  it('replaces the control content with the formatted value and leaves the rest alone', async () => {
-    const { model, outcome } = await build(CATALOGUE, { 'employee.surname': 'Popescu' });
-    expect(outcome.summary.filled).toBe(1);
-    expect(outcome.summary.unresolved).toBe(0);
-    expect(outcome.summary.issues).toHaveLength(0);
-    expect(paragraphText2(model, 0)).toBe('Dear Popescu, welcome to the company.');
-    const token = tokenElements(model)[0];
-    expect(token).toBeDefined();
-    if (token === undefined) return;
-    expect(textOf(token)).toBe('Popescu');
-  });
-
-  it('formats a date and a currency by the catalogue declaration', async () => {
-    const body = bodyOf(
-      wrap(`${run('', 'Hired ')}`),
-      paragraphText(''),
-    );
-    const model = await openModel({ body });
-    const first = paragraphsOf(model)[0];
-    const second = paragraphsOf(model)[1];
-    if (first === undefined || second === undefined) throw new Error('bad fixture');
-    insertToken({ model, paragraph: first, offset: 6, key: 'employee.hireDate', kind: 'field', label: 'Data', content: 'Data' });
-    insertToken({ model, paragraph: second, offset: 0, key: 'contract.salary', kind: 'field', label: 'Salariu', content: 'Salariu' });
-    const outcome = fillDocument({
-      model,
-      data: { 'employee.hireDate': '2026-01-12', 'contract.salary': 1250 },
-      index: createCatalogueIndex(CATALOGUE),
-      locale: 'ro-RO',
-      fallbackLocale: 'en-US',
-      mode: 'document',
-      trigger: '{{',
-      tokens: scanTokens(model),
-    });
-    expect(outcome.summary.filled).toBe(2);
-    expect(paragraphText2(model, 0)).toBe('Hired 12.01.2026');
-    expect(paragraphText2(model, 1)).toContain('1.250,00');
-  });
-
-  it('reports a missing value by code and writes a visible marker instead of leaving it blank', async () => {
-    const { model, outcome } = await build(CATALOGUE, {});
-    expect(outcome.summary.unresolved).toBe(1);
-    expect(outcome.summary.filled).toBe(0);
-    expect(codesOf(outcome)).toEqual(['value-missing']);
-    expect(keysOf(outcome)).toEqual(['employee.surname']);
-    expect(outcome.summary.issues[0]?.suggestion).toEqual({
-      action: 'provide',
-      key: 'employee.surname',
-    });
-    const text = paragraphText2(model, 0);
-    expect(text).toBe('Dear {{employee.surname}}, welcome to the company.');
-    expect(text).not.toContain('Dear , welcome');
-    const token = tokenElements(model)[0];
-    expect(token).toBeDefined();
-    if (token === undefined) return;
-    expect(textOf(token)).toBe('{{employee.surname}}');
-  });
-
-  it('reports a null value with its own code', async () => {
-    const { outcome } = await build(CATALOGUE, { 'employee.surname': null });
-    expect(codesOf(outcome)).toEqual(['value-null']);
-    expect(keysOf(outcome)).toEqual(['employee.surname']);
-  });
-
-  it('reports a required token whose value is empty', async () => {
-    const { model, outcome } = await build(
-      CATALOGUE,
-      { 'contract.notice': '' },
-      bodyOf(paragraphText('Notice: ')),
-      'contract.notice',
-      8,
-      'Preaviz',
-    );
-    expect(codesOf(outcome)).toEqual(['value-empty-required']);
-    expect(outcome.summary.unresolved).toBe(1);
-    expect(paragraphText2(model, 0)).toBe('Notice: {{contract.notice}}');
-  });
-
-  it('accepts an empty value for a token that allows it', async () => {
-    const catalogue = catalogueOf([field('employee.surname', { allowEmpty: true })]);
-    const { model, outcome } = await build(catalogue, { 'employee.surname': '' });
-    expect(outcome.summary.issues).toHaveLength(0);
-    expect(outcome.summary.filled).toBe(1);
-    expect(paragraphText2(model, 0)).toBe('Dear , welcome to the company.');
-  });
-
-  it('reports an unknown code and never invents a value for it', async () => {
-    const catalogue = catalogueOf([field('employee.other')]);
-    const { model, outcome } = await build(catalogue, { 'employee.surname': 'Popescu' });
-    expect(codesOf(outcome)).toEqual(['unknown-token']);
-    expect(keysOf(outcome)).toEqual(['employee.surname']);
-    expect(outcome.summary.filled).toBe(0);
-    expect(outcome.summary.unresolved).toBe(1);
-    const token = tokenElements(model)[0];
-    expect(token).toBeDefined();
-    if (token === undefined) return;
-    expect(textOf(token)).toBe('Nume');
-    expect(paragraphText2(model, 0)).toBe('Dear Nume, welcome to the company.');
-  });
-
-  it('does not report an unknown code when no catalogue was supplied at all', async () => {
-    const model = await openModel({ body: bodyOf(paragraphText('Dear ')) });
-    const paragraph = paragraphsOf(model)[0];
-    if (paragraph === undefined) throw new Error('bad fixture');
-    insertToken({ model, paragraph, offset: 5, key: 'employee.surname', kind: 'field', label: 'Nume', content: 'Nume' });
-    const outcome = fillDocument({
-      model,
-      data: {},
-      index: createCatalogueIndex(null),
-      locale: 'ro-RO',
-      fallbackLocale: 'en-US',
-      mode: 'document',
-      trigger: '{{',
-      tokens: scanTokens(model),
-    });
-    expect(outcome.summary.issues).toHaveLength(0);
-  });
-
-  it('reports a value whose type does not match the catalogue', async () => {
-    const catalogue = catalogueOf([field('employee.surname', { type: 'number' })]);
-    const { outcome } = await build(catalogue, { 'employee.surname': { unexpected: true } });
-    expect(codesOf(outcome)).toContain('value-type-mismatch');
-  });
-
-  it('reports a value that breaks a catalogue rule and still fills it', async () => {
-    const catalogue = catalogueOf([
-      field('employee.surname', {
-        validation: [{ type: 'minLength', value: 3, message: 'The surname is too short' }],
-      }),
-    ]);
-    const { model, outcome } = await build(catalogue, { 'employee.surname': 'Po' });
-    expect(codesOf(outcome)).toEqual(['value-invalid-rule']);
-    expect(keysOf(outcome)).toEqual(['employee.surname']);
-    expect(paragraphText2(model, 0)).toBe('Dear Po, welcome to the company.');
-  });
-
-  it('writes rich runs into the control when the value carries them', async () => {
-    const catalogue = catalogueOf([field('employee.surname')]);
-    const { model, outcome } = await build(catalogue, {
-      'employee.surname': {
-        kind: 'text',
-        text: 'Popescu',
-        runs: [{ text: 'Pop', bold: true }, { text: 'escu', italic: true }],
-      },
-    });
-    expect(outcome.summary.filled).toBe(1);
-    const token = tokenElements(model)[0];
-    expect(token).toBeDefined();
-    if (token === undefined) return;
-    expect(textOf(token)).toBe('Popescu');
-    const content = childElements(token).find((child) => isWElement(child, 'sdtContent'));
-    const runs = content === undefined ? [] : childElements(content).filter((child) => isWElement(child, 'r'));
-    expect(runs).toHaveLength(2);
-    expect(textOf(runs[1] as never)).toBe('escu');
-  });
-
-  it('defers an image value and leaves a visible frame until the bytes arrive', async () => {
-    const catalogue = catalogueOf([field('employee.photo', { kind: 'image', type: 'image' })]);
-    const { model, outcome } = await build(
-      catalogue,
-      { 'employee.photo': { kind: 'image', source: { kind: 'url', url: 'https://example.test/a.png' } } },
-      bodyOf(paragraphText('Photo: ')),
-      'employee.photo',
-      7,
-      'Photo',
-    );
-    expect(outcome.images).toHaveLength(1);
-    expect(outcome.images[0]?.ref.key).toBe('employee.photo');
-    expect(outcome.images[0]?.source).toEqual({
-      kind: 'url',
-      url: 'https://example.test/a.png',
-    });
-    expect(outcome.summary.filled).toBe(1);
-    expect(paragraphText2(model, 0)).toBe('Photo: [employee.photo]');
-  });
-
-  it('reports an image token whose value is not an image', async () => {
-    const catalogue = catalogueOf([field('employee.photo', { kind: 'image', type: 'image' })]);
-    const { outcome } = await build(
-      catalogue,
-      { 'employee.photo': 'not-an-image' },
-      bodyOf(paragraphText('Photo: ')),
-      'employee.photo',
-      7,
-      'Photo',
-    );
-    expect(codesOf(outcome)).toEqual(['image-unresolved']);
-    expect(outcome.summary.unresolved).toBe(1);
-  });
-
-  it('refuses to touch a token inside a locked control', async () => {
-    const model = await openModel({
-      body: bodyOf(
-        wrap(
-          '<w:sdt><w:sdtPr><w:tag w:val="docier:field:employee.surname"/><w:lock w:val="sdtContentLocked"/></w:sdtPr>' +
-            '<w:sdtContent><w:r><w:t>Nume</w:t></w:r></w:sdtContent></w:sdt>',
-        ),
-      ),
-    });
-    const outcome = fillDocument({
-      model,
-      data: { 'employee.surname': 'Popescu' },
-      index: createCatalogueIndex(CATALOGUE),
-      locale: 'ro-RO',
-      fallbackLocale: 'en-US',
-      mode: 'document',
-      trigger: '{{',
-      tokens: scanTokens(model),
-    });
-    expect(outcome.summary.failed).toBe(1);
-    expect(outcome.summary.filled).toBe(0);
-    expect(paragraphText2(model, 0)).toBe('Nume');
-  });
-
-  it('keeps the run properties captured by the token when it writes the value', async () => {
-    const model = await openModel({
-      body: bodyOf(wrap(run('<w:rPr><w:b/></w:rPr>', 'Dear , welcome.'))),
-    });
-    const paragraph = paragraphsOf(model)[0];
-    if (paragraph === undefined) throw new Error('bad fixture');
-    insertToken({ model, paragraph, offset: 5, key: 'employee.surname', kind: 'field', label: 'Nume', content: 'Nume' });
-    fillDocument({
-      model,
-      data: { 'employee.surname': 'Popescu' },
-      index: createCatalogueIndex(CATALOGUE),
-      locale: 'ro-RO',
-      fallbackLocale: 'en-US',
-      mode: 'document',
-      trigger: '{{',
-      tokens: scanTokens(model),
-    });
-    const token = tokenElements(model)[0];
-    expect(token).toBeDefined();
-    if (token === undefined) return;
-    const content = childElements(token).find((child) => isWElement(child, 'sdtContent'));
-    const firstRun = content === undefined ? undefined : childElements(content).find((child) => isWElement(child, 'r'));
-    const properties = firstRun === undefined ? undefined : childElements(firstRun).find((child) => isWElement(child, 'rPr'));
-    expect(properties === undefined ? [] : childElements(properties).map((child) => child.localName)).toEqual(['b']);
-    expect(paragraphText2(model, 0)).toBe('Dear Popescu, welcome.');
-  });
-
-  it('counts every token of the document and reports each unresolved one', async () => {
-    const model = await openModel({
-      body: bodyOf(paragraphText('a '), paragraphText('b '), paragraphText('c ')),
-    });
-    const catalogue = catalogueOf([field('employee.surname'), field('employee.other')]);
-    const targets: readonly [number, string][] = [
-      [0, 'employee.surname'],
-      [1, 'employee.other'],
-      [2, 'employee.surname'],
-    ];
-    for (const [index, key] of targets) {
-      const paragraph = paragraphsOf(model)[index];
-      if (paragraph === undefined) continue;
-      insertToken({ model, paragraph, offset: 2, key, kind: 'field', label: key, content: key });
+const linesOf = (model: DocumentModel): readonly string[] => {
+  const out: string[] = [];
+  const walk = (element: Parameters<typeof childElements>[0]): void => {
+    for (const child of childElements(element)) {
+      if (isWElement(child, 'p')) out.push(textOf(child));
+      else walk(child);
     }
-    const outcome = fillDocument({
-      model,
-      data: { 'employee.surname': 'Popescu' },
-      index: createCatalogueIndex(catalogue),
-      locale: 'ro-RO',
-      fallbackLocale: 'en-US',
-      mode: 'document',
-      trigger: '{{',
-      tokens: scanTokens(model),
+  };
+  walk(model.body().element);
+  return out;
+};
+
+const filled = async (body: string, data: TokenData, locale = 'en') => {
+  const template = await (await openModel({ body: bodyOf(body) })).save();
+  const result = await fillTemplate({ template, data, locale });
+  const model = await openTemplate(result.bytes);
+  return { ...result, model, lines: linesOf(model) };
+};
+
+describe('filling a template', () => {
+  it('writes values, keeps the formatting and leaves no controls behind', async () => {
+    const result = await filled(line(word('Dear '), chip('name', '<w:b/>'), word('!')), {
+      name: 'Ana',
     });
-    expect(outcome.summary.filled).toBe(2);
-    expect(outcome.summary.unresolved).toBe(1);
-    expect(codesOf(outcome)).toEqual(['value-missing']);
-    expect(keysOf(outcome)).toEqual(['employee.other']);
-    expect(paragraphText2(model, 0)).toBe('a Popescu');
-    expect(paragraphText2(model, 1)).toBe('b {{employee.other}}');
-    expect(paragraphText2(model, 2)).toBe('c Popescu');
+    expect(result.lines).toEqual(['Dear Ana!']);
+    expect(scanTokens(result.model)).toHaveLength(0);
+    expect(serializeXmlNode(result.model.body().element)).not.toContain('w:sdt');
+    expect(result.filled).toEqual(['name']);
+  });
+
+  it('leaves a blank for a missing value and says which one', async () => {
+    const result = await filled(line(word('Dear '), chip('name'), word('!')), {});
+    expect(result.lines).toEqual(['Dear !']);
+    expect(result.missing).toEqual(['name']);
+  });
+
+  it('applies the format stored in the tag', async () => {
+    const date = sdt('docier:field:born|long,upper', word('born'));
+    const result = await filled(line(date), { born: '1994-03-08' }, 'ro');
+    expect(result.lines).toEqual(['8 MARTIE 1994']);
+  });
+
+  it('fills typed markers, even when they are split between runs', async () => {
+    const result = await filled(line(word('A {{na', '<w:b/>'), word('me}} B')), { name: 'Ana' });
+    expect(result.lines).toEqual(['A Ana B']);
+  });
+
+  it('breaks lines inside a value', async () => {
+    const result = await filled(line(chip('address')), { address: 'Street 1\nChisinau' });
+    const [paragraph] = childElements(result.model.body().element);
+    const run = paragraph === undefined ? undefined : childElements(paragraph)[0];
+    expect(run === undefined ? [] : childElements(run).map((child) => child.localName)).toEqual([
+      't',
+      'br',
+      't',
+    ]);
+  });
+
+  it('repeats table rows, and drops the table when nothing repeats and no row is left', async () => {
+    const loop = sdt('docier:loop:kids', row(line(chip('kid')), line(chip('parent'))));
+    const table = `<w:tbl>${row(line(word('Kid')), line(word('Parent')))}${loop}</w:tbl>`;
+    const data = { parent: 'Ana', kids: [{ kid: 'Matei' }, { kid: 'Ioana' }] };
+    expect((await filled(table, data)).lines).toEqual(['Kid', 'Parent', 'Matei', 'Ana', 'Ioana', 'Ana']);
+    expect((await filled(table, { kids: [] })).lines.slice(0, 2)).toEqual(['Kid', 'Parent']);
+    const only = await filled(`<w:tbl>${loop}</w:tbl>`, {});
+    expect(only.lines).toEqual(['']);
+    expect(only.missing).toContain('kids');
+  });
+
+  it('shows a conditional part only when its value holds', async () => {
+    const part = sdt('docier:if:remote', line(word('Works from home')));
+    for (const [value, count] of [
+      [true, 1],
+      ['yes', 1],
+      [false, 0],
+      ['', 0],
+      [undefined, 0],
+    ] as const) {
+      const { lines } = await filled(part, { remote: value });
+      expect(lines.filter((text) => text === 'Works from home')).toHaveLength(count);
+    }
+  });
+
+  it('places a picture', async () => {
+    const result = await filled(line(sdt('docier:image:photo', word('photo'))), {
+      photo: { kind: 'image', source: { kind: 'dataUri', uri: PNG } },
+    });
+    expect(result.filled).toEqual(['photo']);
+    expect(result.failedImages).toEqual([]);
+    expect(await result.model.save()).toBeInstanceOf(Uint8Array);
+    const [paragraph] = childElements(result.model.body().element);
+    expect(paragraph === undefined ? '' : JSON.stringify(childElements(childElements(paragraph)[0] ?? paragraph).map((child) => child.localName))).toContain('drawing');
+  });
+
+  it('unwraps controls without touching the text', async () => {
+    const template = await (await openModel({ body: bodyOf(line(word('Dear '), chip('name'))) })).save();
+    const model = await openTemplate(await flattenTemplate(template));
+    expect(linesOf(model)).toEqual(['Dear name']);
+    expect(scanTokens(model)).toHaveLength(0);
+  });
+});
+
+describe('reading a template', () => {
+  const catalogue = catalogueOf([
+    field('kid', { label: { en: 'Child', ro: 'Copil' } }),
+    { key: 'kids', kind: 'loop', type: 'rows', label: 'Kids', loop: { rowType: 'object', fields: ['kid'] } },
+  ]);
+
+  it('lists placeholders with names and what repeats them', async () => {
+    const body = `${line(word('{{typed}}'))}${sdt('docier:loop:kids', line(chip('kid')))}`;
+    const template = await (await openModel({ body: bodyOf(body) })).save();
+    const listed = await listTemplateTokens(template, catalogue, 'ro');
+    expect(listed.map(({ key, label, known }) => [key, label, known])).toEqual([
+      ['typed', 'typed', false],
+      ['kids', 'Kids', true],
+      ['kid', 'Copil', true],
+    ]);
+    expect(listed[1]?.fields).toEqual(['kid']);
+    expect(listed[2]?.region).toEqual({ key: 'kids', kind: 'loop' });
+  });
+
+  it('turns markers into placeholders once', async () => {
+    const model = await openModel({ body: bodyOf(paragraphText('A {{one}} and {{ two }} {{bad key}}')) });
+    expect(prepareTemplate(model)).toBe(2);
+    expect(prepareTemplate(model)).toBe(0);
+    expect(scanTokens(model).map((token) => token.key)).toEqual(['one', 'two']);
+    expect(linesOf(model)[0]).toBe('A one and two {{bad key}}');
+  });
+
+  it('gives an empty placeholder its name back', async () => {
+    const model = await openModel({ body: bodyOf(line(sdt('docier:field:name', ''))) });
+    expect(prepareTemplate(model)).toBe(1);
+    expect(linesOf(model)[0]).toBe('name');
   });
 });

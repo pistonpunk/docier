@@ -1,4 +1,4 @@
-import type { DocPos, LayoutOptions, LayoutResult } from '../layout/index.js';
+import type { DocPos, DocRange, LayoutOptions, LayoutResult } from '../layout/index.js';
 import { docPos } from '../layout/index.js';
 import type { Mp } from '../units/index.js';
 import { fromCssPx, mp } from '../units/index.js';
@@ -25,6 +25,32 @@ import { indentsAt } from '../edit/inspect.js';
 import type { EditSelection, SelectionReason } from '../edit/selection.js';
 import { caretSelection, selectionEquals, selectionOf, snapshotOf } from '../edit/selection.js';
 import { caretGeometryOf } from '../edit/caret.js';
+import {
+  PlaceholderBook,
+  blockAround,
+  blocksOf,
+  choicesOf,
+  placeholderAt,
+  placeholdersOf,
+  triggerAt,
+} from '../edit/placeholders/index.js';
+import type {
+  Placeholder,
+  PlaceholderChoice,
+  PlaceholderSettings,
+  PlaceholderTrigger,
+  TemplateBlock,
+} from '../edit/placeholders/index.js';
+import { lookOf } from '../edit/state.js';
+import type { EditorLook } from '../edit/state.js';
+import { formatOf } from '../edit/copied-format.js';
+import type { CopiedFormat } from '../edit/copied-format.js';
+import { findAll } from '../edit/find.js';
+import type { FindQuery } from '../edit/find.js';
+import type { Highlights } from '../edit/input.js';
+import { prepareTemplate } from '../tokens/markers.js';
+import type { MarkerNames } from '../tokens/markers.js';
+import type { TokenKind } from '../tokens/types.js';
 import { installEditCommands } from '../edit/commands.js';
 import type { HistoryOutcome } from '../edit/commands.js';
 import { attachInput } from '../edit/input.js';
@@ -49,7 +75,7 @@ import type {
   PermissionBlock,
 } from './commands.js';
 import { createEventBus } from './events.js';
-import { createHistory } from './history.js';
+import { GESTURE_PREFIX, createHistory } from './history.js';
 import type { History, HistoryEntryInit } from './history.js';
 import { applyPatch, defaultConfig } from './config.js';
 import { DocierError, commandIdOf } from './errors.js';
@@ -89,6 +115,22 @@ export interface EditorMountOptions {
   readonly io?: { readonly exportPdf?: (() => void) | undefined } | undefined;
 }
 
+export interface LivePreview {
+  run(command: string, args?: unknown): Promise<boolean>;
+  cancel(): void;
+}
+
+export interface PlaceholderController {
+  readonly settings: PlaceholderSettings;
+  update(patch: Partial<PlaceholderSettings>): void;
+  list(): readonly Placeholder[];
+  blocks(): readonly TemplateBlock[];
+  selected(): Placeholder | undefined;
+  selectedBlock(): number | undefined;
+  trigger(): PlaceholderTrigger | undefined;
+  choices(query?: string, kinds?: readonly TokenKind[]): readonly PlaceholderChoice[];
+}
+
 export interface EditorHandle {
   readonly id: string;
   readonly state: InstanceState;
@@ -107,6 +149,13 @@ export interface EditorHandle {
   paragraphIndents(): ParagraphIndents | undefined;
   slotAt(pos: DocPos): ParagraphSlot | undefined;
   focus(): void;
+  readonly placeholders: PlaceholderController;
+  look(): EditorLook | undefined;
+  copiedFormat(): CopiedFormat | undefined;
+  find(query: FindQuery): readonly DocRange[];
+  highlight(ranges: readonly DocRange[], active?: number): void;
+  preview(): LivePreview;
+  filterKeys(filter: (event: KeyboardEvent) => boolean): () => void;
   readonly transactions: TransactionController;
   load(source: DocumentSource): Promise<void>;
   whenReady(): Promise<void>;
@@ -334,6 +383,9 @@ export const createEditor = (
   });
 
   const clipboardBuffer = createClipboardBuffer();
+  const book = new PlaceholderBook(settings.locale);
+  if (settings.tokenization.enabled) book.update({ mode: 'names' });
+  const keyFilters = new Set<(event: KeyboardEvent) => boolean>();
 
   const root = owner.createElement('div');
   root.className = 'docier-editor';
@@ -368,6 +420,9 @@ export const createEditor = (
   let typingTouched = false;
   let typingGroup = 0;
   let suppressHistory = false;
+  let cancelling: string | undefined;
+  let previews = 0;
+  let marked: Highlights = { ranges: [], active: -1 };
   let selection: EditSelection = caretSelection(0 as DocPos, 'downstream');
   let diagnostics: Diagnostic[] = [...merged.report.warnings];
   let resolveReady: () => void = () => undefined;
@@ -455,13 +510,14 @@ export const createEditor = (
     input?.reveal();
   };
 
-  defaultImageProvider = createPackageImageProvider({
+  const packageImages = createPackageImageProvider({
     current: (): DocumentModel | undefined => model,
     onHydrated: (): void => {
       if (state !== 'ready') return;
       paint(true);
     },
   });
+  defaultImageProvider = (id) => book.pictureSource(id) ?? packageImages(id);
 
   const download = (bytes: Uint8Array, name: string, mimeType: string): void => {
     const view = owner.defaultView;
@@ -582,9 +638,7 @@ export const createEditor = (
   const host: ClipboardCommandHost & DocumentAreaHost = {
     io: documentIo,
     buffer: clipboardBuffer,
-    get tokenizationEnabled(): boolean {
-      return settings.tokenization.enabled;
-    },
+    placeholders: book,
     announceCopied: (flavours): void => {
       bus.bus.emit('docier:clipboard:copied', { ...envelope(), flavours: [...flavours] });
     },
@@ -619,7 +673,7 @@ export const createEditor = (
       goalX = goal;
     },
     undo: (): HistoryOutcome | undefined => {
-      const entry = history.undo();
+      const entry = cancelling === undefined ? history.undo() : history.cancel(cancelling);
       if (entry === undefined) return undefined;
       suppressHistory = true;
       return {
@@ -1130,6 +1184,11 @@ export const createEditor = (
   };
 
   const inputHost: InputHost = {
+    placeholders: book,
+    keyFilters,
+    get highlights(): Highlights {
+      return marked;
+    },
     root,
     rendered,
     commands: registry,
@@ -1161,17 +1220,20 @@ export const createEditor = (
       ...(measurer === undefined ? {} : { measurer }),
       ...(flowWidth === undefined ? {} : { flowWidth }),
       showMarks,
+      placeholders: book,
     };
+  };
+
+  const markerNames: MarkerNames = {
+    nameOf: (key) => book.nameOf(key),
+    kindOf: (key) => (book.entryOf(key)?.type === 'image' ? 'image' : 'field'),
   };
 
   const mountSession = (): void => {
     if (model === undefined) return;
     input?.dispose();
     input = undefined;
-    const created = createEditSession(model, layoutOptions(), {
-      name: settings.author.name,
-      initials: settings.author.initials,
-    });
+    const created = createEditSession(model, layoutOptions());
     session = created;
     typing = undefined;
     selection = caretSelection(created.index.documentStart, 'downstream');
@@ -1203,6 +1265,7 @@ export const createEditor = (
     try {
       const loaded = await resolveModel(source);
       if (destroyed) return;
+      if (settings.tokenization.enabled) prepareTemplate(loaded, markerNames);
       mountDocument(loaded);
       resolveReady();
     } catch (cause) {
@@ -1229,6 +1292,28 @@ export const createEditor = (
       });
       throw error;
     }
+  };
+
+  const updatePlaceholders = (patch: Partial<PlaceholderSettings>): void => {
+    if (!book.update(patch)) return;
+    if (session !== undefined) {
+      session.relayout();
+      paint();
+    }
+    bus.bus.emit('docier:placeholders:change', envelope());
+  };
+
+  const placeholders: PlaceholderController = {
+    get settings(): PlaceholderSettings {
+      return book.settings;
+    },
+    update: updatePlaceholders,
+    list: () => (session === undefined ? [] : placeholdersOf(session, book)),
+    blocks: () => (session === undefined ? [] : blocksOf(session, book)),
+    selected: () => (session === undefined ? undefined : placeholderAt(session, book, selection)),
+    selectedBlock: () => (session === undefined ? undefined : blockAround(session, selection)),
+    trigger: () => (session === undefined ? undefined : triggerAt(session, selection)),
+    choices: (query, kinds) => choicesOf(book, query, kinds),
   };
 
   const handle: EditorHandle = {
@@ -1295,6 +1380,44 @@ export const createEditor = (
     focus: () => {
       input?.focus();
     },
+    placeholders,
+    look: () => (session === undefined ? undefined : lookOf(host)),
+    copiedFormat: () => (session === undefined ? undefined : formatOf(host)),
+    find: (query) => (session === undefined ? [] : findAll(session, query)),
+    highlight: (ranges, active = -1) => {
+      if (ranges.length === 0 && marked.ranges.length === 0) return;
+      marked = { ranges, active };
+      input?.refresh();
+      const shown = ranges[active];
+      if (shown !== undefined) input?.show(shown.start);
+    },
+    preview: () => {
+      previews += 1;
+      const key = `${GESTURE_PREFIX}preview:${String(previews)}`;
+      return {
+        run: async (command, args) => {
+          const id = `docier.command.${command}`;
+          const result = await handle.commands.execute(id, args, {
+            source: 'ui',
+            transaction: { coalesceKey: key },
+          });
+          return result.status === 'ok';
+        },
+        cancel: () => {
+          if (history.top()?.coalesceKey !== key) return;
+          cancelling = key;
+          void handle.commands.execute('docier.command.history.undo').finally(() => {
+            cancelling = undefined;
+          });
+        },
+      };
+    },
+    filterKeys: (filter) => {
+      keyFilters.add(filter);
+      return () => {
+        keyFilters.delete(filter);
+      };
+    },
     load,
     transactions,
     whenReady: () => readyPromise,
@@ -1305,6 +1428,7 @@ export const createEditor = (
       for (const [name, value] of Object.entries(settings.theme.vars)) {
         root.style.setProperty(name, value);
       }
+      if (settings.locale !== book.settings.locale) updatePlaceholders({ locale: settings.locale });
       if (applied.applyReport.applied.includes('layout.measurer')) mountSession();
       else if (session !== undefined) paint(true);
       bus.bus.emit('docier:configchange', {

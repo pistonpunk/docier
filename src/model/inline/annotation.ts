@@ -20,7 +20,8 @@ export interface LinkAnnotation {
 export interface TokenAnnotation {
   readonly key: string;
   readonly kind: TokenKind;
-  readonly placeholder: boolean;
+  readonly id: number;
+  readonly state: 'stored' | 'name' | 'value' | 'missing' | 'unknown';
 }
 
 export interface RunAnnotation {
@@ -39,7 +40,7 @@ const isContentControl = (node: AnnotatableChild): node is ContentControl =>
 const tokenOf = (control: ContentControl): TokenAnnotation | undefined => {
   const parsed = parseTokenTag(control.tag);
   if (parsed === undefined) return undefined;
-  return { key: parsed.key, kind: parsed.kind, placeholder: control.isShowingPlaceholder };
+  return { key: parsed.key, kind: parsed.kind, id: control.id, state: 'stored' };
 };
 
 export const commentIdOf = (id: string | undefined): number | undefined => {

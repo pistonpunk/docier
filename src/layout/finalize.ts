@@ -112,6 +112,9 @@ const MARK_KINDS: Readonly<Record<string, LineMark['kind']>> = {
   break: 'break',
 };
 
+const withSpaces = (line: LaidLine): LaidLine =>
+  line.hanging.length === 0 ? line : { ...line, placed: [...line.placed, ...line.hanging] };
+
 const lineEndOfPlaced = (line: LaidLine): Mp => {
   const last = line.placed[line.placed.length - 1];
   return last === undefined ? line.textOrigin : mp(last.x + last.width);
@@ -273,6 +276,24 @@ const buildLines = (request: BlockFragmentRequest, tops: readonly Mp[]): BuiltLi
     stop.x <= request.x || stop.x >= limit
       ? { ...stop, x: mp(Math.min(Math.max(stop.x, request.x), limit)) }
       : stop;
+  const withHanging = (
+    stops: readonly CaretStop[],
+    line: LaidLine,
+    last: boolean,
+    start: number,
+  ): readonly CaretStop[] => {
+    const final = line.hanging[line.hanging.length - 1];
+    const edge = stops[stops.length - 1];
+    if (final === undefined || edge === undefined) return stops;
+    const end = docPos((final.measured.atom.source.end as number) + start);
+    const spaces = caretStopsOfPlaced(line.hanging, edge.baselineY, end, !last, edge.x, start);
+    const right = Math.max(edge.x, limit - shift);
+    const kept = spaces.filter((stop) => stop.docPos > edge.docPos && (last || stop.docPos < end));
+    return [
+      ...stops,
+      ...kept.map((stop) => ({ ...stop, x: mirrored ? edge.x : mp(Math.min(stop.x, right)), affinity: edge.affinity })),
+    ];
+  };
   const shifted = (run: LineRun): LineRun => (shift === 0 ? run : { ...run, x: mp(run.x + shift) });
 
   for (let index = request.lineStart; index < request.lineEnd; index += 1) {
@@ -285,17 +306,22 @@ const buildLines = (request: BlockFragmentRequest, tops: readonly Mp[]): BuiltLi
     const end = lineEndOf(line, docPos((block.docRange.end as number) - 1), base);
     const placed = mirrored ? mirroredPlacement(line) : line.placed;
     const rawStops = request.collect
-      ? caretStopsOfPlaced(
-          placed,
-          baselineY,
-          end,
-          !last || line.breakAfter !== 'none',
-          mp(line.textOrigin + shift),
+      ? withHanging(
+          caretStopsOfPlaced(
+            placed,
+            baselineY,
+            end,
+            !last || line.breakAfter !== 'none',
+            mp(line.textOrigin + shift),
+            base,
+          ),
+          line,
+          last,
           base,
         )
       : [];
     const marks = request.marks
-      ? marksOfPlaced(line, baselineY, last, mp(request.x + request.width - shift)).map((mark) =>
+      ? marksOfPlaced(withSpaces(line), baselineY, last, mp(request.x + request.width - shift)).map((mark) =>
           shift === 0 ? mark : { ...mark, x: mp(mark.x + shift) },
         )
       : [];

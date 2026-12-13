@@ -1,29 +1,6 @@
 import { childElements, isWElement, wAttr } from '../model/index.js';
 import type { XmlElement } from '../ooxml/xml/index.js';
-import { parseTokenTag } from '../tokens/keys.js';
-
-export const tokenControlOf = (element: XmlElement): XmlElement | undefined => {
-  let current = element.parent;
-  while (current !== undefined && !isWElement(current, 'p')) {
-    if (isWElement(current, 'sdt') && isAtomicControl(current)) return current;
-    current = current.parent;
-  }
-  return undefined;
-};
-
-export const controlTagOf = (control: XmlElement): string | undefined => {
-  const properties = childElements(control).find((child) => isWElement(child, 'sdtPr'));
-  const tag =
-    properties === undefined
-      ? undefined
-      : childElements(properties).find((child) => isWElement(child, 'tag'));
-  return tag === undefined ? undefined : wAttr(tag, 'val');
-};
-
-export const isAtomicControl = (control: XmlElement): boolean => {
-  const parsed = parseTokenTag(controlTagOf(control));
-  return parsed !== undefined && parsed.kind !== 'if' && parsed.kind !== 'loop';
-};
+import { isAtomicControl } from '../tokens/controls.js';
 
 export interface Edge {
   readonly element: XmlElement;

@@ -34,14 +34,10 @@ describe('formatting marks', () => {
     expect(marks.filter((kind) => kind === 'paragraph')).toHaveLength(1);
   });
 
-  it('has no mark for a space the breaker consumed as a line break', async () => {
-    // in this fixture the tab pushes past the tab stop, so the breaker takes the
-    // space between "one" and "two" as the break and lays out no atom for it --
-    // the same mechanism behind the text-fidelity fix, and the reason a space
-    // mark cannot be promised for every space in the document
+  it('marks the space a line wraps at', async () => {
     const result = await layoutOf(TABBED, { showMarks: true });
     const first = result.pages[0]?.blocks.flatMap((block) => block.lines)[0];
-    expect(first?.marks.filter((mark) => mark.kind === 'space')).toEqual([]);
+    expect(first?.marks.filter((mark) => mark.kind === 'space')).toHaveLength(1);
   });
 
   it('puts the paragraph mark at the end of the paragraph it belongs to', async () => {

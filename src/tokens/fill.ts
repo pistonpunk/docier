@@ -1,210 +1,184 @@
-import type { DocumentModel } from '../model/index.js';
 import type { LocaleCode } from '../api/types.js';
-import type { BoundToken } from './binding.js';
-import { scanTokens } from './binding.js';
+import type { DocumentModel } from '../model/index.js';
+import { childElements, createWElement, isWElement, setElementText } from '../model/index.js';
+import { unwrapInto } from '../edit/wrap.js';
+import type { XmlElement } from '../ooxml/xml/index.js';
+import { cloneNode, indexOfChild } from '../ooxml/xml/tree.js';
 import type { CatalogueIndex } from './catalogue.js';
-import type { FormatContext } from './format.js';
-import type { IssueInit } from './issues.js';
-import { makeIssue } from './issues.js';
-import type {
-  DataIssue,
-  FillMode,
-  FillSummary,
-  ImageSizing,
-  ImageSource,
-  RichValue,
-  TokenCatalogueEntry,
-  TokenData,
-  TokenInstanceRef,
-} from './types.js';
-import { checkRules } from './validation.js';
-import { imageSourceOf, plainTextOf, runsOf, segmentsOf, stateOf, typeMismatchOf } from './values.js';
-import { expandRegions, scanRegions } from './regions.js';
-import { writeRichRuns, writeSegments } from './write.js';
-
-export interface DeferredImage {
-  readonly ref: TokenInstanceRef;
-  readonly source: ImageSource;
-  readonly sizing: ImageSizing | undefined;
-  readonly alt: string | undefined;
-  readonly entry: TokenCatalogueEntry | undefined;
-}
+import { controlPart, parsedControl } from './controls.js';
+import { blockedImage, imageBytesOf, pictureDrawing } from './picture.js';
+import { prepareTemplate } from './markers.js';
+import { holds, rowsFor } from './regions.js';
+import type { TokenData } from './types.js';
+import { hasValue, imageValueOf, segmentsOf, textOfValue } from './values.js';
 
 export interface FillInput {
   readonly model: DocumentModel;
   readonly data: TokenData;
   readonly index: CatalogueIndex;
   readonly locale: LocaleCode;
-  readonly fallbackLocale: LocaleCode;
-  readonly mode: FillMode;
-  readonly trigger: string;
-  readonly tokens?: readonly BoundToken[];
+  readonly maxImageWidthPx?: number | undefined;
 }
 
-export interface FillOutcome {
-  readonly summary: FillSummary;
-  readonly images: readonly DeferredImage[];
-  readonly tokens: readonly BoundToken[];
+export interface FillReport {
+  readonly filled: readonly string[];
+  readonly missing: readonly string[];
+  readonly failedImages: readonly string[];
 }
 
-const issueOf = (init: IssueInit, issues: DataIssue[]): void => {
-  issues.push(makeIssue(init));
+interface PendingImage {
+  readonly control: XmlElement;
+  readonly partName: string;
+  readonly key: string;
+  readonly value: unknown;
+}
+
+const isBlock = (node: XmlElement): boolean => isWElement(node, 'p') || isWElement(node, 'tbl');
+
+const keepParagraph = (parent: XmlElement): void => {
+  if (!['tc', 'body', 'hdr', 'ftr', 'txbxContent'].some((name) => isWElement(parent, name))) return;
+  const blocks = childElements(parent).filter(isBlock);
+  const last = blocks.at(-1);
+  if (last !== undefined && isWElement(last, 'p')) return;
+  const paragraph = createWElement(parent, 'p');
+  paragraph.parent = parent;
+  const section = parent.children.findIndex(
+    (child) => child.kind === 'element' && isWElement(child, 'sectPr'),
+  );
+  parent.children.splice(section < 0 ? parent.children.length : section, 0, paragraph);
+  parent.selfClosing = false;
 };
 
-const markerText = (key: string, trigger: string): string =>
-  trigger === '' ? key : `${trigger}${key}${trigger === '{{' ? '}}' : trigger === '[' ? ']' : '»'}`;
-
-const writeMarked = (model: DocumentModel, token: BoundToken, trigger: string): void => {
-  writeSegments(model, token.control, segmentsOf(markerText(token.ref.key, trigger)));
-  token.control.isShowingPlaceholder = true;
+const dropEmptyTables = (table: XmlElement): void => {
+  const { parent } = table;
+  if (parent === undefined || !isWElement(table, 'tbl')) return;
+  if (childElements(table).some((child) => isWElement(child, 'tr') || isWElement(child, 'sdt'))) return;
+  parent.children.splice(indexOfChild(parent, table), 1);
+  table.parent = undefined;
+  keepParagraph(parent);
 };
 
-export const fillDocument = (input: FillInput): FillOutcome => {
-  const started = Date.now();
-  const { model, index, data, locale, fallbackLocale, trigger } = input;
-  const tokens = input.tokens ?? scanTokens(model);
-  const ctx: FormatContext = { locale, fallbackLocale };
-  const issues: DataIssue[] = [];
-  const images: DeferredImage[] = [];
-  let filled = 0;
-  let unresolved = 0;
-  let failed = 0;
+const writeText = (control: XmlElement, text: string): void => {
+  const content = controlPart(control, 'sdtContent');
+  if (content === undefined) return;
+  const holder = childElements(content).find((child) => isWElement(child, 'p')) ?? content;
+  const runs = childElements(holder).filter((child) => isWElement(child, 'r'));
+  const run = runs[0] ?? createWElement(holder, 'r');
+  const kept = childElements(run).filter((child) => isWElement(child, 'rPr'));
+  run.children = [...kept];
+  run.parent = holder;
+  run.selfClosing = false;
+  for (const segment of segmentsOf(text)) {
+    const name = segment.kind === 'break' ? 'br' : segment.kind === 'tab' ? 'tab' : 't';
+    const element = createWElement(run, name);
+    if (segment.kind === 'text') setElementText(element, segment.text);
+    run.children.push(element);
+  }
+  holder.children = [
+    ...childElements(holder).filter((child) => isWElement(child, 'pPr')),
+    ...(text === '' ? [] : [run]),
+  ];
+};
 
-  const regions = scanRegions(model);
-  const expanded =
-    regions.length === 0
-      ? undefined
-      : expandRegions({
-          model,
-          index,
-          data,
-          locale,
-          fallbackLocale,
-          trigger,
-          regions,
-        });
-  if (expanded !== undefined) issues.push(...expanded.issues);
+export const flattenControl = (model: DocumentModel, control: XmlElement): void => {
+  const content = controlPart(control, 'sdtContent');
+  if (content !== undefined) unwrapInto(model, control, content);
+};
 
-  for (const token of tokens) {
-    if (token.ref.kind === 'loop' || token.ref.kind === 'if' || token.ref.kind === 'agg') continue;
-    if (token.element.parent === undefined) continue;
-    const entry = index.entryOf(token.ref.key);
-    const refs: readonly TokenInstanceRef[] = [token.ref];
+export const fillDocument = async (input: FillInput): Promise<FillReport> => {
+  const { model, index, locale } = input;
+  const filled = new Set<string>();
+  const missing = new Set<string>();
+  const failedImages = new Set<string>();
+  const images: PendingImage[] = [];
 
-    if (entry === undefined) {
-      if (index.catalogue !== undefined) {
-        issueOf(
-          {
-            code: 'unknown-token',
-            key: token.ref.key,
-            instances: refs,
-            suggestion: { action: 'remap', key: token.ref.key },
-          },
-          issues,
-        );
-      }
-      unresolved += 1;
-      continue;
+  const fillOne = (control: XmlElement, data: TokenData, partName: string): void => {
+    const parsed = parsedControl(control);
+    if (parsed === undefined) return;
+    const { key } = parsed;
+    const value = data[key];
+    if (imageValueOf(value) !== undefined) {
+      filled.add(key);
+      images.push({ control, partName, key, value });
+      return;
     }
+    (hasValue(value) ? filled : missing).add(key);
+    writeText(control, textOfValue(value, parsed.format, locale));
+    flattenControl(model, control);
+  };
 
-    const value = data[token.ref.key];
-    const state = stateOf(value);
+  const fillBlock = (control: XmlElement, data: TokenData, partName: string): void => {
+    const parsed = parsedControl(control);
+    const content = controlPart(control, 'sdtContent');
+    const { parent } = control;
+    if (parsed === undefined || content === undefined || parent === undefined) return;
+    const value = data[parsed.key];
+    const body = childElements(content);
+    const copies =
+      parsed.kind === 'if'
+        ? holds(value)
+          ? [data]
+          : []
+        : (rowsFor(value, index.entryOf(parsed.key)?.loop) ?? []).map((row) => ({ ...data, ...row }));
+    if (parsed.kind === 'loop' && !Array.isArray(value)) missing.add(parsed.key);
+    else filled.add(parsed.key);
+    const produced = copies.flatMap((row) =>
+      body.map((child) => ({ element: cloneNode(child) as XmlElement, row })),
+    );
+    for (const { element } of produced) element.parent = parent;
+    parent.children.splice(
+      indexOfChild(parent, control),
+      1,
+      ...produced.map(({ element }) => element),
+    );
+    control.parent = undefined;
+    for (const { element, row } of produced) visit(element, row, partName);
+    dropEmptyTables(parent);
+    keepParagraph(parent);
+  };
 
-    if (state === 'missing' || state === 'null') {
-      issueOf(
-        {
-          code: state === 'missing' ? 'value-missing' : 'value-null',
-          key: token.ref.key,
-          instances: refs,
-          suggestion: { action: 'provide', key: token.ref.key },
-        },
-        issues,
-      );
-      if (token.editable) writeMarked(model, token, trigger);
-      unresolved += 1;
-      continue;
-    }
+  const visit = (element: XmlElement, data: TokenData, partName: string): void => {
+    const parsed = parsedControl(element);
+    if (parsed?.kind === 'if' || parsed?.kind === 'loop') fillBlock(element, data, partName);
+    else if (parsed !== undefined) fillOne(element, data, partName);
+    else for (const child of childElements(element)) visit(child, data, partName);
+  };
 
-    if (state === 'empty') {
-      if (entry.required === true && entry.allowEmpty !== true) {
-        issueOf({ code: 'value-empty-required', key: token.ref.key, instances: refs }, issues);
-        if (token.editable) writeMarked(model, token, trigger);
-        unresolved += 1;
-        continue;
-      }
-      if (token.editable) {
-        writeSegments(model, token.control, []);
-        token.control.isShowingPlaceholder = false;
-      }
-      filled += 1;
-      continue;
-    }
-
-    if (!token.editable) {
-      failed += 1;
-      continue;
-    }
-
-    for (const failure of checkRules(value, entry, data, locale)) {
-      issueOf(
-        {
-          code: failure.code,
-          key: token.ref.key,
-          message: failure.message,
-          instances: refs,
-          value,
-        },
-        issues,
-      );
-    }
-    if (typeMismatchOf(value, entry)) {
-      issueOf({ code: 'value-type-mismatch', key: token.ref.key, instances: refs, value }, issues);
-    }
-
-    const source = imageSourceOf(value);
-    if (entry.type === 'image' || entry.kind === 'image' || source !== undefined) {
-      if (source === undefined) {
-        issueOf({ code: 'image-unresolved', key: token.ref.key, instances: refs, value }, issues);
-        if (token.editable) writeMarked(model, token, trigger);
-        unresolved += 1;
-        continue;
-      }
-      const rich = value as RichValue;
-      images.push({
-        ref: token.ref,
-        source,
-        sizing: rich.kind === 'image' ? rich.sizing : undefined,
-        alt: rich.kind === 'image' ? rich.alt : undefined,
-        entry,
-      });
-      if (token.editable) {
-        writeSegments(model, token.control, segmentsOf(`[${token.ref.key}]`));
-        token.control.isShowingPlaceholder = true;
-      }
-      filled += 1;
-      continue;
-    }
-
-    const runs = runsOf(value);
-    if (runs !== undefined && runs.length > 0) {
-      writeRichRuns(model, token.control, runs);
-      token.control.isShowingPlaceholder = false;
-      filled += 1;
-      continue;
-    }
-
-    writeSegments(model, token.control, segmentsOf(plainTextOf(value, entry, ctx)));
-    token.control.isShowingPlaceholder = false;
-    filled += 1;
+  prepareTemplate(model);
+  for (const story of model.stories()) {
+    visit(story.element, input.data, story.partName);
+    model.context.forgetSubtree(story.element);
   }
 
-  const summary: FillSummary = {
-    filled,
-    unresolved,
-    failed,
-    loopsExpanded: expanded?.loopsExpanded ?? 0,
-    issues,
-    durationMs: Date.now() - started,
-  };
-  return { summary, images, tokens };
+  for (const [at, image] of images.entries()) {
+    const bytes = await imageBytesOf(image.value);
+    const content = controlPart(image.control, 'sdtContent');
+    if (bytes === undefined || blockedImage(bytes) || content === undefined) {
+      failedImages.add(image.key);
+      writeText(image.control, '');
+      flattenControl(model, image.control);
+      continue;
+    }
+    const media = await model.package.addMediaPart(
+      image.partName,
+      bytes.bytes,
+      bytes.mimeType,
+      bytes.extension,
+    );
+    const run = createWElement(content, 'r');
+    run.selfClosing = false;
+    const drawing = pictureDrawing({
+      bytes,
+      value: image.value,
+      relationshipId: media.relationship.id,
+      name: image.key,
+      id: 100_000 + at,
+      maxWidthPx: input.maxImageWidthPx,
+    });
+    drawing.parent = run;
+    run.children.push(drawing);
+    content.children = [run];
+    flattenControl(model, image.control);
+  }
+  return { filled: [...filled], missing: [...missing], failedImages: [...failedImages] };
 };
