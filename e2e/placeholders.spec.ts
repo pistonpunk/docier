@@ -240,3 +240,18 @@ test('K11 the form follows values set by the page, keeps automatic fields closed
   await editor.page.locator('.dx-fill-image button').last().click();
   await expect(editor.page.locator('.dx-fill-progress')).toHaveText('2 of 3 filled');
 });
+
+test('K11 a picture value pointing at a web address is never requested', async ({ editor }) => {
+  const asked: string[] = [];
+  editor.page.on('request', (request) => {
+    if (request.url().includes('outside.invalid')) asked.push(request.url());
+  });
+  await editor.open(paragraph('{{company_logo}}'), `${TEMPLATE}&mode=fill`);
+  await editor.page.evaluate(() => {
+    const { placeholders } = window.docierDemo.handle as unknown as { placeholders: { update(next: unknown): void } };
+    const uri = 'https://outside.invalid/pixel.png';
+    placeholders.update({ data: { company_logo: { kind: 'image', source: { kind: 'dataUri', uri } } } });
+  });
+  await editor.settle(300);
+  expect(asked).toEqual([]);
+});

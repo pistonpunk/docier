@@ -134,6 +134,16 @@ processes. Missing fonts and missing images are reported as losses rather than s
 
 Printing is available too, with page ranges shared by the print and PDF paths.
 
+### A picture of one page
+
+```ts
+import { renderPagePreview } from 'docier-web'
+
+await renderPagePreview(element, docxBytes, { fonts, width: 220 })
+```
+
+Draws the first page (or `page`) at the given width, for lists and galleries, without starting an editor.
+
 ## Document templates
 
 A placeholder is a Word **content control** whose tag is `docier:field:<key>`. The other kinds are `image`,

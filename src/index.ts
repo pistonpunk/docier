@@ -23,6 +23,8 @@ export { createEditor, editorHandleFor } from './api/editor.js';
 export { createBlankDocument } from './api/blank.js';
 export type { BlankDocumentOptions } from './api/blank.js';
 export { packageImageProvider } from './api/package-images.js';
+export { renderPagePreview } from './api/page-preview.js';
+export type { PagePreviewOptions } from './api/page-preview.js';
 export type { EditorHandle, EditorMountOptions } from './api/editor.js';
 
 export * from './ooxml/index.js';

@@ -1,4 +1,5 @@
 import type { Placeholder } from '../edit/placeholders/list.js';
+import { imageBytesOf } from '../tokens/picture.js';
 import type { TokenCatalogueEntry } from '../tokens/types.js';
 import { hasValue, imageValueOf } from '../tokens/values.js';
 import type { Ui } from './context.js';
@@ -101,13 +102,20 @@ export const createFillForm = (ui: Ui, onData: ((data: Row) => void) | undefined
   const imageEditor = (entry: Asked): HTMLElement => {
     const box = el('div', { class: 'dx-fill-image' });
     const draw = (): void => {
-      const source = imageValueOf(valueOf(entry.key))?.source;
-      const uri = source?.kind === 'dataUri' ? source.uri : undefined;
-      const blob = source?.kind === 'blob' ? source : undefined;
-      const url =
-        blob === undefined ? uri : URL.createObjectURL(new Blob([blob.blob as BlobPart], { type: blob.mimeType }));
-      const picture = url === undefined ? undefined : el('img', { src: url, alt: entry.name });
-      if (blob !== undefined) picture?.addEventListener('load', () => URL.revokeObjectURL(url ?? ''));
+      const value = valueOf(entry.key);
+      const source = imageValueOf(value)?.source;
+      const picture = source === undefined ? undefined : el('img', { alt: entry.name });
+      if (picture !== undefined) {
+        void imageBytesOf(value).then((image) => {
+          if (image === undefined) {
+            picture.remove();
+            return;
+          }
+          const url = URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mimeType }));
+          for (const done of ['load', 'error']) picture.addEventListener(done, () => URL.revokeObjectURL(url));
+          picture.src = url;
+        });
+      }
       const choose = button({
         label: ui.t(source === undefined ? 'chooseImage' : 'replaceImage'),
         text: ui.t(source === undefined ? 'chooseImage' : 'replaceImage'),
