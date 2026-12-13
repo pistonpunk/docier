@@ -127,15 +127,6 @@ export type CommandResult<R> =
   | { readonly status: 'blocked'; readonly code: DocierErrorCode; readonly reason: LocalizedString }
   | { readonly status: 'failed'; readonly error: DocierError };
 
-export interface KeyBinding {
-  readonly key: string;
-  readonly ctrl?: boolean;
-  readonly shift?: boolean;
-  readonly alt?: boolean;
-  readonly meta?: boolean;
-  readonly mac?: string;
-}
-
 export type IconRef = string | { readonly name: string; readonly color?: string };
 
 export interface EventEnvelope {
@@ -153,7 +144,7 @@ export interface CommandDescriptor {
   readonly description?: LocalizedString | undefined;
   readonly icon?: IconRef | undefined;
   readonly keywords?: readonly string[] | undefined;
-  readonly bindings: readonly KeyBinding[];
+  readonly shortcut: string | undefined;
   readonly layer: 'document' | 'chrome' | 'global';
   readonly undoable: boolean;
   readonly repeatable: boolean;
@@ -190,7 +181,6 @@ export interface CommandDefinition<A = void, R = void> {
   readonly description?: LocalizedString;
   readonly icon?: IconRef;
   readonly keywords?: readonly string[];
-  readonly bindings?: readonly KeyBinding[];
   readonly layer?: 'document' | 'chrome' | 'global';
   readonly undoable?: boolean;
   readonly repeatable?: boolean;
@@ -252,7 +242,7 @@ export interface CommandRegistry {
   isEnabled(id: string, args?: unknown): boolean;
   disabledReason(id: string, args?: unknown): LocalizedString | undefined;
   isActive(id: string, args?: unknown): boolean;
-  setKeybinding(id: CommandId, bindings: readonly KeyBinding[]): void;
+  shortcutOf(id: string, args?: unknown): string | undefined;
 }
 
 export interface DocierCancellableEvent<T> {

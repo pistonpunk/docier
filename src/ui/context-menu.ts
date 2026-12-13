@@ -1,3 +1,4 @@
+import { UI_KEYS } from './keys.js';
 import { actionItem } from './actions.js';
 import type { Ui } from './context.js';
 import { openImagePanel } from './dialogs/image.js';
@@ -10,33 +11,6 @@ import type { MenuEntry } from './menu.js';
 import { openMenu } from './menu.js';
 import { listbox } from './controls.js';
 import { placeholderChoices } from './placeholder-cards.js';
-
-const pasteItem = (ui: Ui): MenuEntry => ({
-  label: ui.t('paste'),
-  icon: 'paste',
-  shortcut: 'Ctrl+V',
-  disabled: !ui.enabled('edit.insertText', { text: 'a' }),
-  run: () => {
-    void (async () => {
-      try {
-        const [item] = await navigator.clipboard.read();
-        const read = async (type: string): Promise<string> =>
-          item?.types.includes(type) === true ? (await item.getType(type)).text() : '';
-        const html = await read('text/html');
-        const text = await read('text/plain');
-        const kept: Readonly<Record<string, string>> = { 'text/html': html, 'text/plain': text };
-        const data = {
-          types: Object.keys(kept).filter((type) => kept[type] !== ''),
-          files: [],
-          getData: (type: string) => kept[type] ?? '',
-        };
-        if (data.types.length > 0) await ui.run('clipboard.paste', { data });
-      } catch {
-        ui.notify(ui.t('pasteBlocked'));
-      }
-    })();
-  },
-});
 
 const wrapItem = (ui: Ui, kind: 'loop' | 'if'): MenuEntry => ({
   label: ui.t(kind === 'loop' ? 'repeatFor' : 'showOnlyIf'),
@@ -59,9 +33,9 @@ const entriesFor = (ui: Ui): readonly MenuEntry[] => {
   if (look === undefined) return [];
   const editable = ui.enabled('edit.insertText', { text: 'a' });
   const clipboard: readonly MenuEntry[] = [
-    { ...actionItem(ui, 'cut'), disabled: !editable || (look.collapsed && look.picture === undefined), run: () => void document.execCommand('cut') },
-    { ...actionItem(ui, 'copy'), disabled: look.collapsed && look.picture === undefined, run: () => void document.execCommand('copy') },
-    pasteItem(ui),
+    actionItem(ui, 'cut'),
+    actionItem(ui, 'copy'),
+    actionItem(ui, 'paste'),
   ];
   if (!editable) return clipboard.slice(1, 2);
   if (look.picture !== undefined) {
@@ -111,7 +85,7 @@ const entriesFor = (ui: Ui): readonly MenuEntry[] => {
     ...clipboard,
     'separator',
     look.link === undefined
-      ? { label: ui.t('link'), icon: 'link', shortcut: 'Ctrl+K', run: () => openLinkEditor(ui) }
+      ? { label: ui.t('link'), icon: 'link', shortcut: UI_KEYS.link, run: () => openLinkEditor(ui) }
       : { label: ui.t('editLink'), icon: 'link', run: () => openLinkEditor(ui) },
     look.link !== undefined && actionItem(ui, 'removeLink'),
     { label: ui.t('paragraphSettings'), icon: 'spacing', run: () => openParagraphPanel(ui) },

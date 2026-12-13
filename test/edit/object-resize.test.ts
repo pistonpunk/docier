@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EditorHandle } from '../../src/api/editor.js';
 import { createEditor } from '../../src/api/editor.js';
 import { DrawingContent } from '../../src/model/index.js';
@@ -804,17 +804,10 @@ describe('right-clicking inside a selection', () => {
       (item) => item.querySelector('.dx-menu-text')?.textContent === 'Cut',
     );
     expect(cut).toBeDefined();
-    const asked: string[] = [];
-    Object.assign(document, {
-      execCommand: (name: string) => {
-        asked.push(name);
-        return true;
-      },
-    });
     cut?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 
-    expect(asked).toEqual(['cut']);
-    expect([handle.selection.anchor, handle.selection.focus]).toEqual([start, end]);
+    await vi.waitFor(() => expect(fired).toContain('docier.command.clipboard.cut'));
+    expect([handle.selection.anchor, handle.selection.focus]).toEqual([start, start]);
   });
 
   it('moves the caret when the right-click lands outside the selection', async () => {

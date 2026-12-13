@@ -1,3 +1,4 @@
+import { UI_KEYS } from './keys.js';
 import type { CopiedFormat } from '../edit/copied-format.js';
 import { LIST_PRESETS } from '../edit/list.js';
 import type { ListPreset } from '../edit/list.js';
@@ -403,7 +404,7 @@ export const createToolbar = (ui: Ui, hooks: ToolbarHooks): Toolbar => {
   const linkButton = button({
     icon: 'link',
     label: ui.t('link'),
-    shortcut: 'Ctrl+K',
+    shortcut: UI_KEYS.link,
     run: () => openLinkEditor(ui),
   });
   const imageButton = button({ icon: 'image', label: ui.t('insertImage'), run: () => void chooseImage(ui) });

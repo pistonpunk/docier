@@ -6,8 +6,6 @@ import { areaCommand, documentSection, DOCUMENT_INVALIDATION } from './support.j
 
 export interface DocumentIo {
   open(): void;
-  save(): void;
-  saveAs(): void;
   print(): void;
   exportDocx(): void;
   exportHtml(): void;
@@ -176,12 +174,6 @@ export const documentCommands = (
   areaCommand<LineNumberArgs>(host, lineNumbersSpec),
   docSpec(host, 'docier.command.doc.open', 'Open', (io) => {
     io.open();
-  }, anyIo, NO_HANDLER),
-  docSpec(host, 'docier.command.doc.save', 'Save', (io) => {
-    io.save();
-  }, anyIo, NO_HANDLER),
-  docSpec(host, 'docier.command.doc.saveAs', 'Save as', (io) => {
-    io.saveAs();
   }, anyIo, NO_HANDLER),
   docSpec(host, 'docier.command.export.docx', 'Export as DOCX', (io) => {
     io.exportDocx();

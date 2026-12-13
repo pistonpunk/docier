@@ -3,6 +3,7 @@ import type {
   CommandDefinition,
   CommandRegistry,
   Disposable,
+  DocierErrorCode,
   LocalizedString,
 } from '../../api/types.js';
 import type { DocPos, DocRange } from '../../layout/index.js';
@@ -11,7 +12,7 @@ import type { DocumentModel } from '../../model/index.js';
 import type { AreaHost, AreaSpec } from '../areas/support.js';
 import { areaCommand, installAll, writingAt } from '../areas/support.js';
 import { imageArgsOf } from '../image-file.js';
-import { objectsInPage, selectObject } from '../objects.js';
+import { clearObjectSelection, findObjectBox, objectSelectionOf, objectsInPage, selectObject } from '../objects.js';
 import { removeSelected } from '../removal.js';
 import { cellBlockOf, scopeOf } from '../scope.js';
 import type { EditSelection } from '../selection.js';
@@ -39,6 +40,7 @@ import {
 export interface ClipboardCommandHost extends AreaHost {
   readonly buffer: ClipboardBuffer;
   announceCopied(flavours: readonly string[]): void;
+  announceBlocked(id: string, code: DocierErrorCode, reason: LocalizedString): void;
 }
 
 export interface CopyArgs {
@@ -62,14 +64,6 @@ const SELECT_FIRST: LocalizedString = 'Select something first';
 const NOTHING_TO_PASTE: LocalizedString = 'There is nothing to paste';
 const NOWHERE_TO_MOVE: LocalizedString = 'Drop the selection somewhere outside itself';
 
-export const clipboardCommandIds: readonly string[] = [
-  'docier.command.clipboard.copy',
-  'docier.command.clipboard.cut',
-  'docier.command.clipboard.paste',
-  'docier.command.clipboard.pastePlain',
-  'docier.command.clipboard.moveRange',
-];
-
 const names = new WeakMap<DocumentModel, string>();
 
 const nameOf = (model: DocumentModel): string => {
@@ -92,8 +86,14 @@ export const sliceOfSelection = (
   return slice === undefined ? undefined : { ...slice, source: nameOf(session.model) };
 };
 
+const chosenIn = (host: AreaHost): EditSelection => {
+  const id = isCollapsed(host.selection) ? objectSelectionOf(host.session) : undefined;
+  const picture = id === undefined ? undefined : findObjectBox(host.session, id);
+  return picture === undefined ? host.selection : selectionOf(picture.range.start, picture.range.end);
+};
+
 const copy = (host: ClipboardCommandHost, data: ClipboardDataLike | undefined): boolean => {
-  const slice = sliceOfSelection(host.session, host.selection);
+  const slice = sliceOfSelection(host.session, chosenIn(host));
   if (slice === undefined) return false;
   const clip: Clip = {
     slice,
@@ -115,15 +115,19 @@ const copySpec = (host: ClipboardCommandHost): AreaSpec<CopyArgs | undefined> =>
   layer: 'chrome',
   chrome: true,
   undoable: false,
-  enabledIn: () => !isCollapsed(host.selection),
+  enabledIn: () => !isCollapsed(chosenIn(host)),
   reason: () => SELECT_FIRST,
   run: (_host, args) => copy(host, args?.data),
 });
 
-const removing = (host: AreaHost, mode: 'content' | 'structure'): DocPos | undefined => {
+const removing = (
+  host: AreaHost,
+  mode: 'content' | 'structure',
+  selection: EditSelection = host.selection,
+): DocPos | undefined => {
   let at: DocPos | undefined;
   writingAt(host, () => {
-    at = removeSelected(host.session, host.selection, mode);
+    at = removeSelected(host.session, selection, mode);
     return at !== undefined;
   });
   if (at !== undefined) host.session.relayout();
@@ -136,11 +140,12 @@ const cutSpec = (host: ClipboardCommandHost): AreaSpec<CopyArgs | undefined> => 
   category: 'clipboard',
   code: 'EMPTY_SELECTION',
   permissions: ['paste'],
-  enabledIn: () => !isCollapsed(host.selection),
+  enabledIn: () => !isCollapsed(chosenIn(host)),
   reason: () => SELECT_FIRST,
   run: (_host, args) => {
     if (!copy(host, args?.data)) return false;
-    const at = removing(host, 'structure');
+    const at = removing(host, 'structure', chosenIn(host));
+    clearObjectSelection(host.session);
     if (at === undefined) return false;
     host.setSelection(caretSelection(at, 'downstream'), 'input');
     return true;
@@ -242,7 +247,10 @@ const pasteSpec = (
     const same = (value: string | undefined): string => (value ?? '').replace(/\s+/g, ' ').trim();
     const own = kept !== undefined && (isEmptyClip(fresh) || same(fresh?.text) === same(kept.text));
     const clip = own ? kept : fresh;
-    if (clip === undefined || isEmptyClip(clip)) return;
+    if (clip === undefined || isEmptyClip(clip)) {
+      host.announceBlocked(id, 'CLIPBOARD_UNAVAILABLE', NOTHING_TO_PASTE);
+      return;
+    }
     await registry.execute(id, { clip, at });
   };
   const clipOf = (args: (PasteArgs & { readonly clip?: Clip }) | undefined): Clip | undefined =>

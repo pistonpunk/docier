@@ -20,6 +20,8 @@ import type { StringKey } from './strings.js';
 import { injectStyles } from './stylesheet.js';
 import { attachSuggestions } from './suggestions.js';
 import { createToolbar } from './toolbar.js';
+import type { UiKey } from './keys.js';
+import { uiKeyFor } from './keys.js';
 import { createTableGrips } from './table-grips.js';
 import { attachTooltips } from './tooltip.js';
 import { setDecimalSeparator } from './units.js';
@@ -108,6 +110,7 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
     layers,
     language,
     template: mode === 'template',
+    shortcut: (command, args) => handle.commands.shortcutOf(`docier.command.${command}`, args),
     previewFonts: () => {
       void handle.config.layout.fonts?.load(ui.fonts.map(({ family }) => ({ family, bold: false, italic: false })));
     },
@@ -217,25 +220,26 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
     'docier:configchange',
   ] as const;
   for (const event of events) tasks.push(handle.events.on(event, refresh));
+  tasks.push(
+    handle.events.on('docier:command:blocked', ({ code }) => {
+      if (code === 'CLIPBOARD_UNAVAILABLE') ui.notify(ui.t('pasteBlocked'));
+    }),
+  );
   page.addEventListener('focusin', refresh);
   page.addEventListener('focusout', refresh);
 
+  const keyTasks: Readonly<Record<UiKey, (() => void) | undefined>> = {
+    find: () => openFind(ui),
+    replace: editing ? () => openFind(ui, true) : undefined,
+    save: file.save,
+    print: file.print,
+    link: editing ? () => openLinkEditor(ui) : undefined,
+  };
   const shortcut = (event: KeyboardEvent): boolean => {
-    if ((!event.ctrlKey && !event.metaKey) || event.altKey) return false;
-    const key = event.key.toLowerCase();
-    const act = (task: (() => void) | undefined): boolean => {
-      if (task === undefined) return false;
-      task();
-      return true;
-    };
-    if (event.shiftKey) return false;
-    if (key === 'f') return act(() => openFind(ui));
-    if (key === 's') return act(file.save);
-    if (key === 'p') return act(file.print);
-    if (!editing) return false;
-    if (key === 'h') return act(() => openFind(ui, true));
-    if (key === 'k') return act(() => openLinkEditor(ui));
-    return false;
+    const name = uiKeyFor(event);
+    const task = name === undefined ? undefined : keyTasks[name];
+    task?.();
+    return task !== undefined;
   };
   tasks.push(handle.filterKeys(shortcut));
   root.addEventListener('keydown', (event) => {

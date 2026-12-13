@@ -148,16 +148,7 @@ describe('command availability', () => {
     expect(editArea.length).toBeGreaterThan(0);
     expect(editArea.every((descriptor) => descriptor.category === 'selection')).toBe(true);
 
-    const byBinding = handle.commands
-      .list()
-      .filter((descriptor) =>
-        descriptor.bindings.some(
-          (binding) => binding.key === 'ArrowLeft' && binding.ctrl !== true,
-        ),
-      );
-    expect(byBinding.map((descriptor) => descriptor.id)).toEqual([
-      'docier.command.selection.moveLeft',
-    ]);
+    expect(handle.commands.shortcutOf('docier.command.selection.moveLeft')).toBe('ArrowLeft');
   });
 });
 
@@ -390,22 +381,20 @@ describe('transactions', () => {
   });
 });
 
-describe('keybindings', () => {
-  it('reports the registered bindings and accepts a rebind', async () => {
+describe('shortcuts', () => {
+  it('reports one shortcut for each command and follows the configured keys', async () => {
     const handle = await editorWith(FIXTURE);
-    const ids = handle.commands
-      .list()
-      .flatMap((descriptor) => descriptor.bindings.map((binding) => `${descriptor.id}:${binding.key}`));
-    expect(ids).toContain('docier.command.edit.splitParagraph:Enter');
-    expect(ids).toContain('docier.command.format.bold:b');
-    expect(ids).toContain('docier.command.selection.moveUp:ArrowUp');
+    const { commands } = handle;
+    const bold = 'docier.command.format.bold';
+    expect(commands.shortcutOf('docier.command.edit.splitParagraph')).toBe('Enter');
+    expect(commands.shortcutOf(bold)).toBe('Ctrl+B');
+    expect(commands.shortcutOf('docier.command.style.apply', { styleId: 'Heading2' })).toBe('Ctrl+Alt+2');
+    expect(commands.list().find((entry) => entry.id === bold)?.shortcut).toBe('Ctrl+B');
 
-    handle.commands.setKeybinding('docier.command.format.bold' as never, [
-      { key: 'F7', ctrl: true },
-    ]);
-    const bold = handle.commands
-      .list()
-      .find((descriptor) => descriptor.id === 'docier.command.format.bold');
-    expect(bold?.bindings).toEqual([{ key: 'F7', ctrl: true }]);
+    handle.updateConfig({ keyboard: { bindings: { 'Ctrl+B': '', 'Ctrl+M': 'format.bold' } } });
+    expect(commands.shortcutOf(bold)).toBe('Ctrl+M');
+    handle.updateConfig({ keyboard: { shortcutsEnabled: false, bindings: { 'Ctrl+M': '' } } });
+    expect(commands.shortcutOf(bold)).toBeUndefined();
+    expect(commands.shortcutOf('docier.command.history.undo')).toBe('Ctrl+Z');
   });
 });

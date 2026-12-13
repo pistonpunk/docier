@@ -2,7 +2,7 @@ export type { EditSession, ParagraphSlot, ResolvedPosition } from './session.js'
 export { createEditSession } from './session.js';
 export type { EditActionHost, ActionResult, CaretTarget } from './actions.js';
 export type { EditCommandHost, HistoryOutcome } from './commands.js';
-export { editCommandIds, installEditCommands } from './commands.js';
+export { installEditCommands } from './commands.js';
 export type { EditSelection, SelectionRange, SelectionReason, CollapseTarget } from './selection.js';
 export {
   caretSelection,

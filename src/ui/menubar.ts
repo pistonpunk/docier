@@ -1,3 +1,4 @@
+import { UI_KEYS } from './keys.js';
 import { MARGIN_PRESETS } from '../edit/page/paper.js';
 import { actionItem } from './actions.js';
 import type { Ui } from './context.js';
@@ -31,12 +32,6 @@ export interface MenuHooks {
   readonly view: ViewControls;
   readonly placeholders?: (() => void) | undefined;
 }
-
-const pasteText = async (ui: Ui): Promise<void> => {
-  const text = await navigator.clipboard.readText().catch(() => undefined);
-  if (text === undefined) ui.notify(ui.t('pasteBlocked'));
-  else if (text !== '') await ui.run('edit.insertText', { text });
-};
 
 export const tableEntries = (ui: Ui): readonly MenuEntry[] => {
   const table = ui.look()?.table;
@@ -86,11 +81,11 @@ export const createMenubar = (ui: Ui, hooks: MenuHooks): HTMLElement => {
       name: 'menuFile',
       entries: () => [
         file.open !== undefined && { label: ui.t('open'), icon: 'upload', run: file.open },
-        file.save !== undefined && { label: ui.t('save'), icon: 'check', shortcut: 'Ctrl+S', run: file.save },
+        file.save !== undefined && { label: ui.t('save'), icon: 'check', shortcut: UI_KEYS.save, run: file.save },
         'separator',
         file.downloadDocx !== undefined && { label: ui.t('downloadWord'), icon: 'download', run: file.downloadDocx },
         file.downloadPdf !== undefined && { label: ui.t('downloadPdf'), icon: 'download', run: file.downloadPdf },
-        file.print !== undefined && { label: ui.t('print'), icon: 'print', shortcut: 'Ctrl+P', run: file.print },
+        file.print !== undefined && { label: ui.t('print'), icon: 'print', shortcut: UI_KEYS.print, run: file.print },
         'separator',
         { label: ui.t('pageSetup'), icon: 'page', disabled: !editable(), run: () => openPageSetup(ui) },
       ],
@@ -101,12 +96,13 @@ export const createMenubar = (ui: Ui, hooks: MenuHooks): HTMLElement => {
         actionItem(ui, 'undo'),
         actionItem(ui, 'redo'),
         'separator',
-        { ...actionItem(ui, 'cut'), run: () => void document.execCommand('cut') },
-        { ...actionItem(ui, 'copy'), run: () => void document.execCommand('copy') },
-        { label: ui.t('pasteText'), icon: 'paste', disabled: !editable(), run: () => void pasteText(ui) },
+        actionItem(ui, 'cut'),
+        actionItem(ui, 'copy'),
+        actionItem(ui, 'paste'),
+        actionItem(ui, 'pasteText'),
         actionItem(ui, 'selectAll'),
         'separator',
-        { label: ui.t('findReplace'), icon: 'search', shortcut: 'Ctrl+F', run: () => openFind(ui) },
+        { label: ui.t('findReplace'), icon: 'search', shortcut: UI_KEYS.find, run: () => openFind(ui) },
       ],
     },
     { name: 'menuView', entries: () => view.entries() },
@@ -133,7 +129,7 @@ export const createMenubar = (ui: Ui, hooks: MenuHooks): HTMLElement => {
                 void ui.run('insert.table', { rows, columns });
               }),
           },
-          { label: ui.t('link'), icon: 'link', shortcut: 'Ctrl+K', disabled: off, run: () => openLinkEditor(ui) },
+          { label: ui.t('link'), icon: 'link', shortcut: UI_KEYS.link, disabled: off, run: () => openLinkEditor(ui) },
           actionItem(ui, 'horizontalLine'),
           { label: ui.t('symbol'), icon: 'symbol', disabled: off, panel: (close) => symbolPanel(ui, close) },
           actionItem(ui, 'date'),

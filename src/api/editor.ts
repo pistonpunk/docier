@@ -16,6 +16,8 @@ import type {
   RenderViewMode,
   RenderedDocument,
 } from '../render/index.js';
+import type { Keymap } from '../edit/view/keys.js';
+import { createKeymap } from '../edit/view/keys.js';
 import type { EditSession, EditSnapshot, ParagraphSlot } from '../edit/session.js';
 import { createEditSession } from '../edit/session.js';
 import type { RunFormatPatch } from '../edit/mutation.js';
@@ -438,6 +440,7 @@ export const createEditor = (
   let defaultImageProvider: RenderImageProvider | undefined = undefined;
   let destroyed = false;
   let current: TransactionState | undefined = undefined;
+  let keymap = createKeymap(settings.keyboard);
   let pending: EditSelection | undefined = undefined;
   let pendingReason: SelectionReason = 'set';
   let goalX: Mp | undefined = undefined;
@@ -634,23 +637,17 @@ export const createEditor = (
         void load(bytes);
       });
     },
-    save: (): void => {
+    exportDocx: (): void => {
       const active = model;
       if (active === undefined) return;
       void active.save().then((bytes) => {
         download(bytes, fileName('docx'), DOCX_MIME);
       });
     },
-    saveAs: (): void => {
-      documentIo.save();
-    },
     print: (): void => {
       const current = renderedDocument;
       if (current === undefined) return;
       beginPrint(current, {}).print();
-    },
-    exportDocx: (): void => {
-      documentIo.save();
     },
     exportHtml: (): void => {
       const html = htmlExportOf();
@@ -664,6 +661,14 @@ export const createEditor = (
     io: documentIo,
     buffer: clipboardBuffer,
     placeholders: book,
+    announceBlocked: (id, code, reason): void => {
+      bus.bus.emit('docier:command:blocked', {
+        ...envelope(),
+        commandId: commandIdOf(id),
+        code,
+        reason,
+      });
+    },
     announceCopied: (flavours): void => {
       bus.bus.emit('docier:clipboard:copied', { ...envelope(), flavours: [...flavours] });
     },
@@ -923,6 +928,9 @@ export const createEditor = (
         return nested;
       }
       return beginTransaction(id, declared);
+    },
+    get keymap(): Keymap {
+      return keymap;
     },
     get typingChanged(): boolean {
       return typingTouched;
@@ -1222,6 +1230,9 @@ export const createEditor = (
     root,
     rendered,
     commands: registry,
+    get keymap(): Keymap {
+      return keymap;
+    },
     get session(): EditSession | undefined {
       return session;
     },
@@ -1518,6 +1529,7 @@ export const createEditor = (
     updateConfig: (patch) => {
       const applied = applyPatch(settings, patch);
       settings = applied.report.config;
+      keymap = createKeymap(settings.keyboard);
       diagnostics = [...diagnostics, ...applied.report.warnings];
       for (const [name, value] of Object.entries(settings.theme.vars)) {
         root.style.setProperty(name, value);

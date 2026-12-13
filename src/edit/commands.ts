@@ -6,7 +6,6 @@ import type {
   CommandRegistry,
   Disposable,
   DocierErrorCode,
-  KeyBinding,
   LayoutInvalidation,
   LocalizedString,
 } from '../api/types.js';
@@ -25,9 +24,8 @@ import {
   clearParagraphFormatting,
   clearRunFormatting,
   collapseSelectionTo,
-  deleteCharacter,
+  deleteBy,
   deleteSelection,
-  deleteWord,
   extendSelectionTo,
   insertBreak,
   insertPageBreak,
@@ -86,7 +84,6 @@ interface Spec<A> {
   readonly layer?: Layer;
   readonly undoable?: boolean;
   readonly repeatable?: boolean;
-  readonly bindings?: readonly KeyBinding[];
   readonly invalidation?: LayoutInvalidation;
 }
 
@@ -135,7 +132,6 @@ const define = <A>(host: EditCommandHost, spec: Spec<A>): CommandDefinition<A, v
     layer: spec.layer ?? 'document',
     undoable: spec.undoable ?? true,
     repeatable: spec.repeatable ?? false,
-    ...(spec.bindings === undefined ? {} : { bindings: spec.bindings }),
     ...(declared === undefined ? {} : { invalidation: () => declared }),
     ...(spec.code === undefined ? {} : { disabledCode: spec.code }),
     isEnabled: () => (spec.enabledIn === undefined ? true : spec.enabledIn(host)),
@@ -153,11 +149,19 @@ const mutating = <A>(host: EditCommandHost, spec: Spec<A>): CommandDefinition<A,
     invalidation: spec.invalidation ?? CONTAINER_INVALIDATION,
   });
 
+const DELETIONS = [
+  { action: 'deleteBackward', label: 'Delete backwards', unit: 'character', direction: 'backward' },
+  { action: 'deleteForward', label: 'Delete forwards', unit: 'character', direction: 'forward' },
+  { action: 'deleteWordBackward', label: 'Delete the previous word', unit: 'word', direction: 'backward' },
+  { action: 'deleteWordForward', label: 'Delete the next word', unit: 'word', direction: 'forward' },
+  { action: 'deleteLineBackward', label: 'Delete to the start of the line', unit: 'line', direction: 'backward' },
+  { action: 'deleteLineForward', label: 'Delete to the end of the line', unit: 'line', direction: 'forward' },
+] as const;
+
 const moving = (
   host: EditCommandHost,
   action: string,
   label: LocalizedString,
-  bindings: readonly KeyBinding[] | undefined,
   run: (host: EditCommandHost, extend: boolean) => ActionResult,
 ): CommandDefinition<ExtendArgs, void> =>
   define<ExtendArgs>(host, {
@@ -169,7 +173,6 @@ const moving = (
     run: (h, args) => run(h, args.extend ?? false),
     enabledIn: loadedOnly,
     reason: () => NO_DOCUMENT,
-    ...(bindings === undefined ? {} : { bindings }),
   });
 
 interface ExtendArgs {
@@ -232,9 +235,6 @@ interface HighlightArgs {
 const given = <T>(value: T | undefined, fn: (defined: T) => ActionResult): ActionResult =>
   value === undefined ? NO_CHANGE : fn(value);
 
-const CTRL = (key: string): KeyBinding => ({ key, ctrl: true });
-const CTRL_SHIFT = (key: string): KeyBinding => ({ key, ctrl: true, shift: true });
-
 const historyAction = (reason: SelectionReason, outcome: HistoryOutcome): ActionResult => ({
   changed: true,
   ranges: [],
@@ -246,61 +246,6 @@ const historyAction = (reason: SelectionReason, outcome: HistoryOutcome): Action
   reason,
   goalX: undefined,
 });
-
-export const editCommandIds: readonly string[] = [
-  'docier.command.edit.insertText',
-  'docier.command.edit.insertLineBreak',
-  'docier.command.edit.insertTab',
-  'docier.command.edit.insertPageBreak',
-  'docier.command.edit.insertColumnBreak',
-  'docier.command.edit.splitParagraph',
-  'docier.command.edit.joinParagraph',
-  'docier.command.edit.deleteBackward',
-  'docier.command.edit.deleteForward',
-  'docier.command.edit.deleteWordBackward',
-  'docier.command.edit.deleteWordForward',
-  'docier.command.edit.deleteSelection',
-  'docier.command.edit.selectAll',
-  'docier.command.selection.moveLeft',
-  'docier.command.selection.moveRight',
-  'docier.command.selection.moveWordLeft',
-  'docier.command.selection.moveWordRight',
-  'docier.command.selection.moveUp',
-  'docier.command.selection.moveDown',
-  'docier.command.selection.moveLineStart',
-  'docier.command.selection.moveLineEnd',
-  'docier.command.selection.moveParagraphStart',
-  'docier.command.selection.moveParagraphEnd',
-  'docier.command.selection.moveStoryStart',
-  'docier.command.selection.moveStoryEnd',
-  'docier.command.selection.setCaret',
-  'docier.command.selection.setRange',
-  'docier.command.selection.extendTo',
-  'docier.command.selection.selectWord',
-  'docier.command.selection.selectParagraph',
-  'docier.command.selection.collapseToStart',
-  'docier.command.selection.collapseToEnd',
-  'docier.command.format.bold',
-  'docier.command.format.italic',
-  'docier.command.format.underline',
-  'docier.command.format.strike',
-  'docier.command.format.allCaps',
-  'docier.command.format.smallCaps',
-  'docier.command.format.superscript',
-  'docier.command.format.subscript',
-  'docier.command.format.setFontFamily',
-  'docier.command.format.setFontSize',
-  'docier.command.format.setColor',
-  'docier.command.format.setHighlight',
-  'docier.command.format.clearCharacterFormatting',
-  'docier.command.format.clearParagraphFormatting',
-  'docier.command.format.alignLeft',
-  'docier.command.format.alignRight',
-  'docier.command.format.alignCenter',
-  'docier.command.format.alignJustify',
-  'docier.command.history.undo',
-  'docier.command.history.redo',
-];
 
 const alignedTo = (host: EditCommandHost, value: string): boolean =>
   activeParagraphMarks(host)?.alignment === value;
@@ -327,7 +272,6 @@ export const installEditCommands = (
       enabledIn: editableOnly,
       reason: editReason,
       code: 'READ_ONLY',
-      bindings: [{ key: 'Enter', shift: true }],
     }),
     mutating(host, {
       action: 'insertTab',
@@ -346,7 +290,6 @@ export const installEditCommands = (
       enabledIn: (h) => editableOnly(h) && !inCell(h),
       reason: (h) => (editableOnly(h) ? 'A page cannot be broken inside a table cell' : editReason(h)),
       repeatable: true,
-      bindings: [CTRL('Enter')],
     }),
     mutating(host, {
       action: 'insertColumnBreak',
@@ -356,7 +299,6 @@ export const installEditCommands = (
       enabledIn: editableOnly,
       reason: editReason,
       code: 'READ_ONLY',
-      bindings: [CTRL_SHIFT('Enter')],
     }),
     mutating(host, {
       action: 'splitParagraph',
@@ -366,7 +308,6 @@ export const installEditCommands = (
       enabledIn: editableOnly,
       reason: editReason,
       code: 'READ_ONLY',
-      bindings: [{ key: 'Enter' }],
     }),
     mutating(host, {
       action: 'joinParagraph',
@@ -377,46 +318,17 @@ export const installEditCommands = (
       reason: editReason,
       code: 'DOCUMENT_BOUNDARY',
     }),
-    mutating(host, {
-      action: 'deleteBackward',
-      label: 'Delete backwards',
-      area: 'edit',
-      run: (h) => deleteCharacter(h, 'backward'),
-      enabledIn: editableOnly,
-      reason: editReason,
-      code: 'READ_ONLY',
-      bindings: [{ key: 'Backspace' }],
-    }),
-    mutating(host, {
-      action: 'deleteForward',
-      label: 'Delete forwards',
-      area: 'edit',
-      run: (h) => deleteCharacter(h, 'forward'),
-      enabledIn: editableOnly,
-      reason: editReason,
-      code: 'READ_ONLY',
-      bindings: [{ key: 'Delete' }],
-    }),
-    mutating(host, {
-      action: 'deleteWordBackward',
-      label: 'Delete the previous word',
-      area: 'edit',
-      run: (h) => deleteWord(h, 'backward'),
-      enabledIn: editableOnly,
-      reason: editReason,
-      code: 'READ_ONLY',
-      bindings: [CTRL('Backspace')],
-    }),
-    mutating(host, {
-      action: 'deleteWordForward',
-      label: 'Delete the next word',
-      area: 'edit',
-      run: (h) => deleteWord(h, 'forward'),
-      enabledIn: editableOnly,
-      reason: editReason,
-      code: 'READ_ONLY',
-      bindings: [CTRL('Delete')],
-    }),
+    ...DELETIONS.map((deletion) =>
+      mutating(host, {
+        action: deletion.action,
+        label: deletion.label,
+        area: 'edit',
+        run: (h) => deleteBy(h, deletion.unit, deletion.direction),
+        enabledIn: editableOnly,
+        reason: editReason,
+        code: 'READ_ONLY',
+      }),
+    ),
     define(host, {
       action: 'deleteSelection',
       label: 'Delete the selection',
@@ -437,55 +349,51 @@ export const installEditCommands = (
       run: (h) => selectAllAction(h),
       enabledIn: loadedOnly,
       reason: () => NO_DOCUMENT,
-      bindings: [CTRL('a')],
     }),
 
-    moving(host, 'moveLeft', 'Move left', [{ key: 'ArrowLeft' }], (h, extend) =>
+    moving(host, 'moveLeft', 'Move left', (h, extend) =>
       moveCaret(h, 'character-left', extend),
     ),
-    moving(host, 'moveRight', 'Move right', [{ key: 'ArrowRight' }], (h, extend) =>
+    moving(host, 'moveRight', 'Move right', (h, extend) =>
       moveCaret(h, 'character-right', extend),
     ),
-    moving(host, 'moveWordLeft', 'Move one word left', [CTRL('ArrowLeft')], (h, extend) =>
+    moving(host, 'moveWordLeft', 'Move one word left', (h, extend) =>
       moveCaret(h, 'word-left', extend),
     ),
-    moving(host, 'moveWordRight', 'Move one word right', [CTRL('ArrowRight')], (h, extend) =>
+    moving(host, 'moveWordRight', 'Move one word right', (h, extend) =>
       moveCaret(h, 'word-right', extend),
     ),
-    moving(host, 'moveUp', 'Move up one line', [{ key: 'ArrowUp' }], (h, extend) =>
+    moving(host, 'moveUp', 'Move up one line', (h, extend) =>
       moveCaretVertical(h, 'up', extend),
     ),
-    moving(host, 'moveDown', 'Move down one line', [{ key: 'ArrowDown' }], (h, extend) =>
+    moving(host, 'moveDown', 'Move down one line', (h, extend) =>
       moveCaretVertical(h, 'down', extend),
     ),
-    moving(host, 'moveLineStart', 'Move to the start of the line', [{ key: 'Home' }], (h, extend) =>
+    moving(host, 'moveLineStart', 'Move to the start of the line', (h, extend) =>
       moveCaretTo(h, 'line-start', extend),
     ),
-    moving(host, 'moveLineEnd', 'Move to the end of the line', [{ key: 'End' }], (h, extend) =>
+    moving(host, 'moveLineEnd', 'Move to the end of the line', (h, extend) =>
       moveCaretTo(h, 'line-end', extend),
     ),
     moving(
       host,
       'moveParagraphStart',
       'Move to the start of the paragraph',
-      [CTRL('ArrowUp')],
       (h, extend) => moveCaretTo(h, 'paragraph-start', extend),
     ),
     moving(
       host,
       'moveParagraphEnd',
       'Move to the end of the paragraph',
-      [CTRL('ArrowDown')],
       (h, extend) => moveCaretTo(h, 'paragraph-end', extend),
     ),
     moving(
       host,
       'moveStoryStart',
       'Move to the start of the document',
-      [CTRL('Home')],
       (h, extend) => moveCaretTo(h, 'story-start', extend),
     ),
-    moving(host, 'moveStoryEnd', 'Move to the end of the document', [CTRL('End')], (h, extend) =>
+    moving(host, 'moveStoryEnd', 'Move to the end of the document', (h, extend) =>
       moveCaretTo(h, 'story-end', extend),
     ),
     paging(host, 'movePageDown', 'Move down one screen', (h, args) =>
@@ -578,7 +486,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => activeMarks(h)?.bold === true,
-      bindings: [CTRL('b')],
     }),
     define(host, {
       action: 'italic',
@@ -591,7 +498,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => activeMarks(h)?.italic === true,
-      bindings: [CTRL('i')],
     }),
     define(host, {
       action: 'underline',
@@ -604,7 +510,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => activeMarks(h)?.underline === true,
-      bindings: [CTRL('u')],
     }),
     define(host, {
       action: 'strike',
@@ -658,7 +563,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => activeMarks(h)?.verticalAlign === 'superscript',
-      bindings: [CTRL_SHIFT('=')],
     }),
     define(host, {
       action: 'subscript',
@@ -676,7 +580,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => activeMarks(h)?.verticalAlign === 'subscript',
-      bindings: [CTRL('=')],
     }),
     define<FontFamilyArgs>(host, {
       action: 'setFontFamily',
@@ -730,7 +633,6 @@ export const installEditCommands = (
       enabledIn: formattableOnly,
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
-      bindings: [CTRL(' ')],
     }),
     define(host, {
       action: 'clearParagraphFormatting',
@@ -741,7 +643,6 @@ export const installEditCommands = (
       enabledIn: formattableOnly,
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
-      bindings: [CTRL('q')],
     }),
     define(host, {
       action: 'alignLeft',
@@ -753,7 +654,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => alignedTo(h, 'left'),
-      bindings: [CTRL('l')],
     }),
     define(host, {
       action: 'alignRight',
@@ -765,7 +665,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => alignedTo(h, 'right'),
-      bindings: [CTRL('r')],
     }),
     define(host, {
       action: 'alignCenter',
@@ -777,7 +676,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => alignedTo(h, 'center'),
-      bindings: [CTRL('e')],
     }),
     define(host, {
       action: 'alignJustify',
@@ -789,7 +687,6 @@ export const installEditCommands = (
       reason: () => READ_ONLY,
       code: 'READ_ONLY',
       activeIn: (h) => alignedTo(h, 'both') || alignedTo(h, 'distribute'),
-      bindings: [CTRL('j')],
     }),
 
     define(host, {
@@ -805,7 +702,6 @@ export const installEditCommands = (
       enabledIn: (h) => loadedOnly(h) && h.canUndo(),
       reason: (h) => (h.loaded ? 'There is nothing to undo' : NO_DOCUMENT),
       code: 'DOCUMENT_BOUNDARY',
-      bindings: [CTRL('z')],
     }),
     define(host, {
       action: 'redo',
@@ -820,7 +716,6 @@ export const installEditCommands = (
       enabledIn: (h) => loadedOnly(h) && h.canRedo(),
       reason: (h) => (h.loaded ? 'There is nothing to redo' : NO_DOCUMENT),
       code: 'DOCUMENT_BOUNDARY',
-      bindings: [CTRL('y'), CTRL_SHIFT('z')],
     }),
   ];
 

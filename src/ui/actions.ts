@@ -12,7 +12,6 @@ interface Action {
   readonly command: string;
   readonly args?: unknown;
   readonly icon?: IconName;
-  readonly shortcut?: string;
   readonly danger?: boolean;
   readonly active?: (look: EditorLook) => boolean;
 }
@@ -22,29 +21,31 @@ const vertical = (value: string) => (look: EditorLook) => look.table?.vertical =
 const wrapped = (wrap: string) => (look: EditorLook) => look.picture?.wrap === wrap;
 
 export const ACTIONS = {
-  undo: { label: 'undo', command: 'history.undo', icon: 'undo', shortcut: 'Ctrl+Z' },
-  redo: { label: 'redo', command: 'history.redo', icon: 'redo', shortcut: 'Ctrl+Y' },
-  cut: { label: 'cut', command: 'clipboard.cut', icon: 'cut', shortcut: 'Ctrl+X' },
-  copy: { label: 'copy', command: 'clipboard.copy', icon: 'copy', shortcut: 'Ctrl+C' },
-  selectAll: { label: 'selectAll', command: 'edit.selectAll', shortcut: 'Ctrl+A' },
-  bold: { label: 'bold', command: 'format.bold', icon: 'bold', shortcut: 'Ctrl+B', active: (look) => look.text.bold === true },
-  italic: { label: 'italic', command: 'format.italic', icon: 'italic', shortcut: 'Ctrl+I', active: (look) => look.text.italic === true },
-  underline: { label: 'underline', command: 'format.underline', icon: 'underline', shortcut: 'Ctrl+U', active: (look) => look.text.underline === true },
-  strike: { label: 'strike', command: 'format.strike', icon: 'strike', shortcut: 'Alt+Shift+5', active: (look) => look.text.strike === true },
-  superscript: { label: 'superscript', command: 'format.superscript', icon: 'superscript', shortcut: 'Ctrl+.', active: (look) => look.text.verticalAlign === 'superscript' },
-  subscript: { label: 'subscript', command: 'format.subscript', icon: 'subscript', shortcut: 'Ctrl+,', active: (look) => look.text.verticalAlign === 'subscript' },
+  undo: { label: 'undo', command: 'history.undo', icon: 'undo' },
+  redo: { label: 'redo', command: 'history.redo', icon: 'redo' },
+  cut: { label: 'cut', command: 'clipboard.cut', icon: 'cut' },
+  copy: { label: 'copy', command: 'clipboard.copy', icon: 'copy' },
+  paste: { label: 'paste', command: 'clipboard.paste', icon: 'paste' },
+  pasteText: { label: 'pasteText', command: 'clipboard.pastePlain' },
+  selectAll: { label: 'selectAll', command: 'edit.selectAll' },
+  bold: { label: 'bold', command: 'format.bold', icon: 'bold', active: (look) => look.text.bold === true },
+  italic: { label: 'italic', command: 'format.italic', icon: 'italic', active: (look) => look.text.italic === true },
+  underline: { label: 'underline', command: 'format.underline', icon: 'underline', active: (look) => look.text.underline === true },
+  strike: { label: 'strike', command: 'format.strike', icon: 'strike', active: (look) => look.text.strike === true },
+  superscript: { label: 'superscript', command: 'format.superscript', icon: 'superscript', active: (look) => look.text.verticalAlign === 'superscript' },
+  subscript: { label: 'subscript', command: 'format.subscript', icon: 'subscript', active: (look) => look.text.verticalAlign === 'subscript' },
   allCaps: { label: 'allCaps', command: 'format.allCaps', active: (look) => look.text.allCaps === true },
   smallCaps: { label: 'smallCaps', command: 'format.smallCaps', active: (look) => look.text.smallCaps === true },
-  clear: { label: 'clearFormatting', command: 'format.clearCharacterFormatting', icon: 'clear', shortcut: 'Ctrl+\\' },
-  alignLeft: { label: 'alignLeft', command: 'format.alignLeft', icon: 'alignLeft', shortcut: 'Ctrl+Shift+L', active: aligned('left') },
-  alignCenter: { label: 'alignCenter', command: 'format.alignCenter', icon: 'alignCenter', shortcut: 'Ctrl+Shift+E', active: aligned('center') },
-  alignRight: { label: 'alignRight', command: 'format.alignRight', icon: 'alignRight', shortcut: 'Ctrl+Shift+R', active: aligned('right') },
-  alignJustify: { label: 'alignJustify', command: 'format.alignJustify', icon: 'alignJustify', shortcut: 'Ctrl+Shift+J', active: aligned('justify') },
-  indent: { label: 'increaseIndent', command: 'format.increaseIndent', icon: 'indent', shortcut: 'Ctrl+]' },
-  outdent: { label: 'decreaseIndent', command: 'format.decreaseIndent', icon: 'outdent', shortcut: 'Ctrl+[' },
-  bullets: { label: 'bullets', command: 'numbering.bullets', icon: 'bullets', shortcut: 'Ctrl+Shift+8', active: (look) => look.paragraph.list === 'bullet' },
-  numbers: { label: 'numbers', command: 'numbering.numbers', icon: 'numbers', shortcut: 'Ctrl+Shift+7', active: (look) => look.paragraph.list === 'number' },
-  pageBreak: { label: 'pageBreak', command: 'edit.insertPageBreak', icon: 'pageBreak', shortcut: 'Ctrl+Enter' },
+  clear: { label: 'clearFormatting', command: 'format.clearCharacterFormatting', icon: 'clear' },
+  alignLeft: { label: 'alignLeft', command: 'format.alignLeft', icon: 'alignLeft', active: aligned('left') },
+  alignCenter: { label: 'alignCenter', command: 'format.alignCenter', icon: 'alignCenter', active: aligned('center') },
+  alignRight: { label: 'alignRight', command: 'format.alignRight', icon: 'alignRight', active: aligned('right') },
+  alignJustify: { label: 'alignJustify', command: 'format.alignJustify', icon: 'alignJustify', active: aligned('justify') },
+  indent: { label: 'increaseIndent', command: 'format.increaseIndent', icon: 'indent' },
+  outdent: { label: 'decreaseIndent', command: 'format.decreaseIndent', icon: 'outdent' },
+  bullets: { label: 'bullets', command: 'numbering.bullets', icon: 'bullets', active: (look) => look.paragraph.list === 'bullet' },
+  numbers: { label: 'numbers', command: 'numbering.numbers', icon: 'numbers', active: (look) => look.paragraph.list === 'number' },
+  pageBreak: { label: 'pageBreak', command: 'edit.insertPageBreak', icon: 'pageBreak' },
   columnBreak: { label: 'columnBreak', command: 'edit.insertColumnBreak' },
   sectionNext: { label: 'sectionNext', command: 'insert.sectionBreak', args: { type: 'nextPage' } },
   sectionContinuous: { label: 'sectionContinuous', command: 'insert.sectionBreak', args: { type: 'continuous' } },
@@ -101,7 +102,7 @@ export const actionItem = (ui: Ui, name: ActionName): MenuItem => {
   return {
     label: ui.t(action.label),
     icon: action.icon,
-    shortcut: action.shortcut,
+    shortcut: ui.shortcut(action.command, action.args),
     danger: action.danger,
     disabled: !ui.enabled(action.command, action.args),
     ...(action.active === undefined ? {} : { checked: look !== undefined && action.active(look) }),
@@ -118,7 +119,7 @@ export const actionButton = (
   const node = button({
     icon: action.icon,
     label: ui.t(action.label),
-    shortcut: action.shortcut,
+    shortcut: ui.shortcut(action.command, action.args),
     toggle: action.active !== undefined,
     class: action.danger === true ? 'dx-danger' : undefined,
     run: () => runAction(ui, name),

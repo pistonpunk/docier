@@ -224,7 +224,7 @@ describe('rows and columns', () => {
   it('takes a side and a count', async () => {
     const handle = await editorOf(FIXTURE);
     await run(handle, 'selection.setCaret', { pos: slotAt(handle, 1, 0).start });
-    await run(handle, 'table.insertRow', { side: 'above' });
+    await run(handle, 'table.insertRowsAbove');
     expect(documentText(handle)).toBe(lines('alpha', 'a1', 'b1', '', '', 'a2', 'b2', 'beta'));
     await undo(handle);
 
@@ -232,7 +232,7 @@ describe('rows and columns', () => {
     expect(bodyXml(handle).match(/<w:tr>/g)).toHaveLength(4);
     await undo(handle);
 
-    await run(handle, 'table.insertColumn', { side: 'left' });
+    await run(handle, 'table.insertColumnsLeft');
     expect(bodyXml(handle).match(/<w:gridCol/g)).toHaveLength(3);
     expect(documentText(handle)).toBe(lines('alpha', '', 'a1', 'b1', '', 'a2', 'b2', 'beta'));
     await undo(handle);

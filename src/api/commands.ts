@@ -1,3 +1,4 @@
+import type { Keymap } from '../edit/view/keys.js';
 import { COMMAND_PREFIX, NOOP } from './constants.js';
 import { DocierError, commandIdOf, toDocierError } from './errors.js';
 import type {
@@ -13,7 +14,6 @@ import type {
   DocierEventMap,
   EventBus,
   ExecuteOptions,
-  KeyBinding,
   LayoutInvalidation,
   LocalizedString,
   MutationOutcome,
@@ -74,6 +74,7 @@ export interface CommandEnvironment {
     transaction: CommandTransaction,
   ): CommandContext<A>;
   begin(commandId: CommandId, invalidation: LayoutInvalidation | undefined): CommandTransaction;
+  readonly keymap: Keymap;
   readonly typingChanged: boolean;
   readonly selectionMoved: boolean;
   commit(transaction: CommandTransaction, info: CommitInfo): CommitResult;
@@ -86,7 +87,6 @@ const isArea = (id: string): boolean => id.startsWith(COMMAND_PREFIX);
 export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry => {
   const definitions = new Map<string, CommandDefinition<never, unknown>>();
   const executing = new Set<string>();
-  const rebinds = new Map<string, readonly KeyBinding[]>();
 
   const descriptorOf = (definition: CommandDefinition<never, unknown>): CommandDescriptor => {
     const ctx = env.context(definition, undefined as never, {}, nullTransaction);
@@ -94,7 +94,6 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
     const enabled = definition.isEnabled === undefined || definition.isEnabled(ctx);
     const active = definition.isActive !== undefined && definition.isActive(ctx);
     const reason = enabled ? undefined : definition.disabledReason?.(ctx);
-    const bindings = rebinds.get(definition.id) ?? definition.bindings ?? [];
     return {
       id: definition.id,
       label: definition.label,
@@ -102,7 +101,7 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
       description: definition.description,
       icon: definition.icon,
       keywords: definition.keywords,
-      bindings,
+      shortcut: env.keymap.shortcutOf(definition.id),
       layer: definition.layer ?? 'document',
       undoable: definition.undoable ?? true,
       repeatable: definition.repeatable ?? false,
@@ -346,9 +345,7 @@ export const createCommandRegistry = (env: CommandEnvironment): CommandRegistry 
       const ctx = env.context(definition, args as never, {}, nullTransaction);
       return definition.isActive !== undefined && definition.isActive(ctx);
     },
-    setKeybinding: (id: CommandId, bindings: readonly KeyBinding[]) => {
-      rebinds.set(id, bindings);
-    },
+    shortcutOf: (id, args) => env.keymap.shortcutOf(id, args),
   };
 
   return registry;

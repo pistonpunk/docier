@@ -20,4 +20,4 @@ export type {
   MoveRangeArgs,
   PasteArgs,
 } from './commands.js';
-export { clipboardCommandIds, installClipboardCommands, sliceOfSelection } from './commands.js';
+export { installClipboardCommands, sliceOfSelection } from './commands.js';

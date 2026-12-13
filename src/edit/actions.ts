@@ -394,39 +394,35 @@ const deleteTowards = (
   return rangeAction(session, range, caretSelection(range.start, 'downstream'), 'input');
 };
 
-export const deleteCharacter = (
+export type DeleteUnit = 'character' | 'word' | 'line';
+
+const edgeOf = (
   host: EditActionHost,
+  unit: DeleteUnit,
+  direction: 'backward' | 'forward',
+): DocPos => {
+  const index = host.session.index;
+  const pos = host.selection.focus;
+  const back = direction === 'backward';
+  if (unit === 'line') {
+    const line = index.lineAt(pos, host.selection.affinity);
+    const edge = back ? line?.start : line?.end;
+    if (edge !== undefined && edge !== pos) return edge;
+  }
+  if (unit === 'word') return back ? wordBoundaryBefore(index, pos) : wordBoundaryAfter(index, pos);
+  return back ? boundaryBefore(index, pos) : boundaryAfter(index, pos);
+};
+
+export const deleteBy = (
+  host: EditActionHost,
+  unit: DeleteUnit,
   direction: 'backward' | 'forward',
 ): ActionResult => {
   if (!host.editable) return NO_CHANGE;
   if (!isCollapsed(host.selection)) {
     return deleteSelection(host, direction === 'backward' ? 'structure' : 'content');
   }
-  const index = host.session.index;
-  const pos = host.selection.focus;
-  return (
-    edgeAction(host, direction) ??
-    deleteTowards(
-      host,
-      direction,
-      direction === 'backward' ? boundaryBefore(index, pos) : boundaryAfter(index, pos),
-    )
-  );
-};
-
-export const deleteWord = (host: EditActionHost, direction: 'backward' | 'forward'): ActionResult => {
-  if (!host.editable) return NO_CHANGE;
-  if (!isCollapsed(host.selection)) return deleteCharacter(host, direction);
-  const index = host.session.index;
-  const pos = host.selection.focus;
-  return (
-    edgeAction(host, direction) ??
-    deleteTowards(
-      host,
-      direction,
-      direction === 'backward' ? wordBoundaryBefore(index, pos) : wordBoundaryAfter(index, pos),
-    )
-  );
+  return edgeAction(host, direction) ?? deleteTowards(host, direction, edgeOf(host, unit, direction));
 };
 
 export const splitParagraph = (host: EditActionHost): ActionResult => {

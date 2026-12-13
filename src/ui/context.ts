@@ -27,6 +27,7 @@ export interface Ui {
   look(): EditorLook | undefined;
   run(command: string, args?: unknown): Promise<boolean>;
   enabled(command: string, args?: unknown): boolean;
+  shortcut(command: string, args?: unknown): string | undefined;
   focus(): void;
   onUpdate(listener: (look: EditorLook | undefined) => void): void;
   onDispose(task: () => void): void;

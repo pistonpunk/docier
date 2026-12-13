@@ -33,7 +33,8 @@ import { startDrag } from './view/drag.js';
 import type { Geometry, LocatedPoint, PageView } from './view/geometry.js';
 import { createGeometry } from './view/geometry.js';
 import { hitAt, lineAtPoint, tablesOf } from './view/hit.js';
-import { actionFor, commandForInput, keyNameOf } from './view/keys.js';
+import type { Keymap } from './view/keys.js';
+import { commandForInput, keyNameOf } from './view/keys.js';
 import { createCaretLayer, placedCaret, px, selectionBoxes, styleOf } from './view/paint.js';
 import type { TableEdge } from './view/table-edges.js';
 import { anchorPointOf, resizeColumns, resizeRow, tableEdgeAt } from './view/table-edges.js';
@@ -56,6 +57,7 @@ export interface InputHost {
   readonly root: HTMLElement;
   readonly rendered: HTMLElement;
   readonly commands: CommandRegistry;
+  readonly keymap: Keymap;
   readonly session: EditSession | undefined;
   readonly selection: EditSelection;
   readonly zoom: number;
@@ -1225,7 +1227,7 @@ export const attachInput = (host: InputHost): InputHandle => {
       });
       return;
     }
-    const action = actionFor(event);
+    const action = host.keymap.actionFor(event);
     if (action === undefined) return;
     event.preventDefault();
     const object = selectedObject();

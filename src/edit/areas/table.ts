@@ -51,11 +51,9 @@ export interface CountArgs {
 }
 
 export interface RowArgs extends CountArgs {
-  readonly side?: 'above' | 'below';
 }
 
 export interface ColumnArgs extends CountArgs {
-  readonly side?: 'left' | 'right';
 }
 
 export interface SplitArgs {
@@ -210,20 +208,20 @@ const addColumns = (host: AreaHost, args: ColumnArgs | undefined, right: boolean
   return true;
 };
 
-const rowsSpec = (id: string, label: string, below: boolean | undefined): AreaSpec<RowArgs> => ({
+const rowsSpec = (id: string, label: string, below: boolean): AreaSpec<RowArgs> => ({
   id: `docier.command.table.${id}`,
   label,
   category: 'table',
   permissions: ['insert'],
   enabledIn: (host, args) => tableTargetOf(host, args?.anchor) !== undefined,
   reason: () => PLACE_CARET,
-  run: (host, args) => addRows(host, args, below ?? args?.side !== 'above'),
+  run: (host, args) => addRows(host, args, below),
 });
 
 const columnsSpec = (
   id: string,
   label: string,
-  right: boolean | undefined,
+  right: boolean,
 ): AreaSpec<ColumnArgs> => ({
   id: `docier.command.table.${id}`,
   label,
@@ -231,7 +229,7 @@ const columnsSpec = (
   permissions: ['insert'],
   enabledIn: (host, args) => tableTargetOf(host, args?.anchor) !== undefined,
   reason: () => PLACE_CARET,
-  run: (host, args) => addColumns(host, args, right ?? args?.side !== 'left'),
+  run: (host, args) => addColumns(host, args, right),
 });
 
 const dropTable = (host: AreaHost, target: TableTarget): boolean => {
@@ -549,10 +547,8 @@ export const tableCommands = (host: AreaHost): readonly CommandDefinition<never,
   areaCommand(host, insertTableSpec),
   areaCommand(host, rowsSpec('insertRowsAbove', 'Insert row above', false)),
   areaCommand(host, rowsSpec('insertRowsBelow', 'Insert row below', true)),
-  areaCommand(host, rowsSpec('insertRow', 'Insert row', undefined)),
   areaCommand(host, columnsSpec('insertColumnsLeft', 'Insert column left', false)),
   areaCommand(host, columnsSpec('insertColumnsRight', 'Insert column right', true)),
-  areaCommand(host, columnsSpec('insertColumn', 'Insert column', undefined)),
   areaCommand(host, deleteRowSpec),
   areaCommand(host, deleteColumnSpec),
   areaCommand(host, deleteSpec),
