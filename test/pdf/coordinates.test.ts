@@ -6,7 +6,7 @@ import { geometryAt, localX, localY } from '../../src/render/dom.js';
 import { paintScale } from '../../src/render/scale.js';
 import { pdfBaseline, pdfFrame, pdfTop, pdfX } from '../../src/pdf/geometry.js';
 import { renderPdf } from '../../src/pdf/index.js';
-import { segmentsOf } from '../../src/pdf/runs.js';
+import { textSegmentsOf } from '../../src/paint/text-segments.js';
 import type { Rect } from '../../src/layout/index.js';
 import { objectBoxOf } from '../../src/render/inline-object.js';
 import { buildTextBoxDrawing } from '../../src/ooxml/drawing.js';
@@ -103,7 +103,7 @@ describe('a screen coordinate and a print coordinate', () => {
     if (page === undefined || block === undefined || line === undefined || run === undefined) return;
 
     const frame = { dx: page.page.x, dy: page.page.y };
-    const expected = segmentsOf(line, run).map((segment) =>
+    const expected = textSegmentsOf(line, run, mp(0)).map((segment) =>
       geometryAt({ x: segment.x, y: mp(0), width: segment.width, height: mp(0) }, frame, paintScale(1)).left,
     );
     const written = textMatrices(await contentStreamOf(bytes)).map((matrix) => matrix.x);
@@ -129,7 +129,7 @@ describe('a screen coordinate and a print coordinate', () => {
         for (const run of line.runs) {
           const baseline = pdfBaseline(frame, mp(line.baselineY - run.shift));
           const wrong = pdfBaseline({ ...frame, dy: block.box.y }, mp(line.baselineY - run.shift));
-          const segments = segmentsOf(line, run);
+          const segments = textSegmentsOf(line, run, mp(0));
           if (segments.length === 0) continue;
           const first = segments[0];
           if (first === undefined) continue;

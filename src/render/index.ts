@@ -83,8 +83,7 @@ export type {
 } from './images.js';
 export { base64Of, createImageRegistry, dataUrlOf } from './images.js';
 
-export type { Segment } from './runs.js';
-export { paintLine, segmentsOf } from './runs.js';
+export { paintLine } from './runs.js';
 
 export type { PagePaintContext } from './pages.js';
 export { paintBlock, paintPage, paintPageSheet, paintRegion, paintTable } from './pages.js';

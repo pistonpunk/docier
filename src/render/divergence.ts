@@ -24,7 +24,7 @@ import { formatNumber, formatPx, paintScale } from './scale.js';
 import { ATTR, frameOf, geometryAt } from './dom.js';
 import { fontShorthand, runFontSpec } from './style.js';
 import { BORDER_SIDES, axisOf, borderGeometryOf, edgeBandOf, shadingColorOf } from './decoration.js';
-import { needsSegmentation, segmentsOf } from './runs.js';
+import { textSegmentsOf } from '../paint/text-segments.js';
 import { objectBoxOf, rotatedBounds } from './inline-object.js';
 
 export const DEFAULT_TOLERANCE_PX = 0.5;
@@ -548,7 +548,7 @@ export const detectDivergence = (
       );
       return;
     }
-    const segments = segmentsOf(line, run, paint);
+    const segments = textSegmentsOf(line, run, paint.size);
     if (found.length === segments.length) {
       found.forEach((node, segmentIndex) => {
         const segment = segments[segmentIndex];
@@ -582,7 +582,7 @@ export const detectDivergence = (
     } else {
       skip('segmentCountMismatch');
     }
-    if (found.length > 1 || needsSegmentation(line, run)) {
+    if (found.length > 1 || segments.length > 1) {
       skip('segmentedRunAdvance');
       return;
     }

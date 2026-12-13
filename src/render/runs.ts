@@ -1,4 +1,6 @@
-import type { AtomKind, LineFragment, LineRun, RunPaint } from '../layout/index.js';
+import type { LineFragment, LineRun, RunPaint } from '../layout/index.js';
+import type { TextSegment } from '../paint/text-segments.js';
+import { textSegmentsOf } from '../paint/text-segments.js';
 import type { Mp } from '../units/index.js';
 import { mp } from '../units/index.js';
 import type { Frame } from './types.js';
@@ -12,65 +14,9 @@ import { MARK_GLYPHS, paintMarks } from './marks.js';
 import type { ImageRegistry } from './images.js';
 import { paintObjects } from './objects.js';
 
-export const PAINTED_ATOM_KINDS: ReadonlySet<AtomKind> = new Set<AtomKind>(['word', 'space', 'symbol']);
-
-export interface Segment {
-  readonly x: Mp;
-  readonly width: Mp;
-  readonly text: string;
-  readonly size: Mp;
-  readonly wordSpacing: number;
-}
-
-const atomIsPainted = (kind: AtomKind): boolean => PAINTED_ATOM_KINDS.has(kind);
-
-const SPACE_PAIR = /[ \u00a0]{2}/;
-
-export const needsSegmentation = (line: LineFragment, run: LineRun): boolean =>
-  run.text.includes('\t') || (line.stretch !== 0 && SPACE_PAIR.test(run.text));
-
-interface OpenSegment {
-  readonly x: Mp;
-  readonly end: Mp;
-  readonly text: string;
-  readonly size: Mp;
-  readonly wordSpacing: number | undefined;
-}
-
-export const segmentsOf = (line: LineFragment, run: LineRun, paint: RunPaint): readonly Segment[] => {
-  const whole = { x: run.x, width: run.width, text: run.text, size: paint.size, wordSpacing: line.stretch };
-  if (!needsSegmentation(line, run)) return [whole];
-  const segments: Segment[] = [];
-  const close = (open: OpenSegment | undefined): void => {
-    if (open === undefined || open.text === '') return;
-    const { x, end, text, size, wordSpacing } = open;
-    segments.push({ x, width: mp(end - x), text, size, wordSpacing: wordSpacing ?? 0 });
-  };
-  let current: OpenSegment | undefined;
-  for (const atom of line.atoms) {
-    if (atom.source.start < run.source.start || atom.source.end > run.source.end) continue;
-    if (!atomIsPainted(atom.kind) || atom.text === '') continue;
-    const end = mp(atom.x + atom.width);
-    const spacing = atom.kind === 'space' ? line.stretch / atom.text.length : undefined;
-    if (
-      current !== undefined &&
-      atom.x === current.end &&
-      atom.size === current.size &&
-      (spacing === undefined || current.wordSpacing === undefined || spacing === current.wordSpacing)
-    ) {
-      current = { ...current, end, text: current.text + atom.text, wordSpacing: current.wordSpacing ?? spacing };
-      continue;
-    }
-    close(current);
-    current = { x: atom.x, end, text: atom.text, size: atom.size, wordSpacing: spacing };
-  }
-  close(current);
-  return segments.length === 0 ? [whole] : segments;
-};
-
 const spacingStyle = (
   paint: RunPaint,
-  segment: Segment,
+  segment: TextSegment,
   scale: PaintScale,
 ): Readonly<Record<string, string>> => {
   const stretch = paint.characterScale / 100;
@@ -99,7 +45,7 @@ export const paintLine = (parent: HTMLElement, input: LinePaintInput): void => {
   line.runs.forEach((run, index) => {
     const paint = paints[run.paint];
     if (paint === undefined || paint.hidden) return;
-    const segments = segmentsOf(line, run, paint);
+    const segments = textSegmentsOf(line, run, paint.size);
     const highlight = highlightColorOf(paint.highlight);
     if (highlight !== undefined) {
       for (const segment of segments) {

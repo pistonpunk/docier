@@ -1,5 +1,6 @@
-import type { AtomKind, AtomPlacement, LineFragment, LineRun, RunPaint } from '../layout/index.js';
-import type { Mp } from '../units/index.js';
+import type { LineFragment, LineRun, RunPaint } from '../layout/index.js';
+import type { TextSegment } from '../paint/text-segments.js';
+import { textSegmentsOf } from '../paint/text-segments.js';
 import { mp } from '../units/index.js';
 import type { TextMeasurer } from '../measure/index.js';
 import type { ContentStream } from './content.js';
@@ -12,72 +13,7 @@ import { readingOrder } from './bidi.js';
 import type { FontSlot } from './fonts/registry.js';
 import type { PdfLoss } from './types.js';
 
-export const PAINTED_ATOM_KINDS: ReadonlySet<AtomKind> = new Set<AtomKind>(['word', 'space', 'symbol']);
-
 const ADVANCE_MODEL_TOLERANCE = 20;
-
-export interface Segment {
-  readonly x: Mp;
-  readonly width: Mp;
-}
-
-export const isPaintedAtom = (atom: AtomPlacement): boolean =>
-  PAINTED_ATOM_KINDS.has(atom.kind) && atom.text !== '';
-
-const inRun = (atom: AtomPlacement, run: LineRun): boolean =>
-  atom.source.start >= run.source.start && atom.source.end <= run.source.end;
-
-const markerOf = (run: LineRun): AtomPlacement | undefined =>
-  run.text === '' || run.source.start !== run.source.end
-    ? undefined
-    : {
-        atomId: -1,
-        kind: 'symbol',
-        paint: run.paint,
-        x: run.x,
-        width: run.width,
-        size: mp(0),
-        object: undefined,
-        text: run.text,
-        source: run.source,
-        level: 0,
-      };
-
-export const segmentsOf = (line: LineFragment, run: LineRun): readonly Segment[] => {
-  if (markerOf(run) !== undefined) return [{ x: run.x, width: run.width }];
-  const segments: Segment[] = [];
-  let start: Mp | undefined;
-  let end: Mp | undefined;
-  for (const atom of line.atoms) {
-    if (!inRun(atom, run) || !isPaintedAtom(atom)) continue;
-    if (start !== undefined && end !== undefined && atom.x === end) {
-      end = mp(atom.x + atom.width);
-      continue;
-    }
-    if (start !== undefined && end !== undefined) segments.push({ x: start, width: mp(end - start) });
-    start = atom.x;
-    end = mp(atom.x + atom.width);
-  }
-  if (start !== undefined && end !== undefined) segments.push({ x: start, width: mp(end - start) });
-  return segments;
-};
-
-export const atomsOfSegment = (
-  line: LineFragment,
-  run: LineRun,
-  segment: Segment,
-): readonly AtomPlacement[] => {
-  const marker = markerOf(run);
-  if (marker !== undefined) return [marker];
-  const end = mp(segment.x + segment.width);
-  const atoms: AtomPlacement[] = [];
-  for (const atom of line.atoms) {
-    if (!inRun(atom, run) || !isPaintedAtom(atom)) continue;
-    if (atom.x < segment.x || atom.x >= end) continue;
-    atoms.push(atom);
-  }
-  return atoms;
-};
 
 export interface RunPaintContext {
   readonly line: LineFragment;
@@ -93,7 +29,7 @@ const boxTop = (frame: PdfFrame, line: LineFragment): number =>
 
 const band = (
   frame: PdfFrame,
-  segment: Segment,
+  segment: TextSegment,
   topPt: number,
   heightPt: number,
 ): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } => ({
@@ -136,7 +72,7 @@ const drawnOrder = (
 
 export const paintRun = (run: LineRun, paint: RunPaint, context: RunPaintContext): void => {
   const { line, frame, content, losses, measurer, slot } = context;
-  const segments = segmentsOf(line, run);
+  const segments = textSegmentsOf(line, run, paint.size);
   if (segments.length === 0) return;
   const highlight = highlightRgb(paint.highlight);
   if (highlight !== undefined) {
@@ -162,12 +98,12 @@ export const paintRun = (run: LineRun, paint: RunPaint, context: RunPaintContext
   if (narrowing !== 1) content.setTextScale(paint.characterScale);
   for (const segment of segments) {
     content.setTextAt(pdfX(frame, segment.x), baseline);
-    for (const atom of atomsOfSegment(line, run, segment)) {
+    for (const atom of segment.atoms) {
       if (atom.x !== segment.x) content.setTextAt(pdfX(frame, atom.x), baseline);
       const plan = planAdvance(
         atom.text,
         atom.width,
-        atom.atomId < 0 ? paint.size : atom.size,
+        atom.size,
         slot.unitsPerEm,
         paint.characterScale,
         paint.characterSpacing,

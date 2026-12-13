@@ -313,6 +313,7 @@ describe('layout freedom of the painted document', () => {
       ],
       caretStops: [],
       justified: false,
+            stretch: 0,
       bidiLevels: [],
       breakAfter: 'none',
       marks: [],
