@@ -72,14 +72,11 @@ try {
   handle = createEditor(
     host,
     {
-      ui: { chrome: 'full', ariaLabel: 'docier demo document' },
+      ui: { ariaLabel: 'docier demo document' },
       layout: { fonts },
       document: { docId: 'docier-demo', autoFocus: true },
       tokenization: { enabled: templateMode },
-      permissions: { readOnly: false, allow: [], regionEnforcement: false },
-      export: { fontMissing: 'fallback' },
-      debug: { logCommands: true, includeValues: true },
-      theme: { vars: {}, mode: 'light' },
+      permissions: { readOnly: false },
     },
     {
       zoom: 1,

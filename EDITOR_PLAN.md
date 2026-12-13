@@ -63,51 +63,51 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [x] P5 **code** `docier:doc:change` stops diffing the whole body on every key
 - [x] P6 **code** Position index and slots update without rebuilding the document
 - [ ] P7 Only paint pages near the viewport in long documents
-- [ ] P8 Toolbar and status bar refresh at most once per frame
-- [ ] P9 Undo and redo on a 43-page document under 50 ms
+- [x] P8 Toolbar and status bar refresh at most once per frame
+- [x] P9 Undo and redo on a 43-page document under 50 ms
 
 ### C · Caret and focus
 
-- [ ] C1 **seen** Clicking the grey area around the page kills typing while the caret stays visible
-- [ ] C2 **seen** Closing a menu with Esc leaves focus on the button; typing goes nowhere
-- [ ] C3 **code** A 250 ms watchdog timer "repairs" the caret; replace with correct ownership
-- [ ] C4 **seen** Caret looks the same focused and unfocused; it must hide or dim on blur
-- [ ] C5 Caret stays solid while typing or moving and blinks only when idle
-- [ ] C6 **code** Caret disappears if its page is not painted yet; it must always resolve
-- [ ] C7 Caret height and slant follow the text at that point, including empty paragraphs and mixed sizes
+- [x] C1 **seen** Clicking the grey area around the page kills typing while the caret stays visible
+- [x] C2 **seen** Closing a menu with Esc leaves focus on the button; typing goes nowhere
+- [x] C3 **code** A 250 ms watchdog timer "repairs" the caret; replace with correct ownership
+- [x] C4 **seen** Caret looks the same focused and unfocused; it must hide or dim on blur
+- [x] C5 Caret stays solid while typing or moving and blinks only when idle
+- [x] C6 **code** Caret disappears if its page is not painted yet; it must always resolve
+- [x] C7 Caret height and slant follow the text at that point, including empty paragraphs and mixed sizes
 - [x] C8 **seen** After paste the caret sits inside the pasted text instead of after it
-- [ ] C9 **code** Composition (IME, dead keys, ă â î ș ț, Cyrillic) is invisible until committed
-- [ ] C10 Every toolbar action, menu, dialog and panel returns focus and the same selection
-- [ ] C11 Scroll follows the caret with a margin, with no jump when it is already visible
-- [ ] C12 Arrow keys cross pages, tables, images, placeholders and wrapped lines correctly
-- [ ] C13 Up/Down keep the goal column, including through tables
-- [ ] C14 Caret can be placed before and after a table or image at the document start and end
+- [x] C9 **code** Composition (IME, dead keys, ă â î ș ț, Cyrillic) is invisible until committed
+- [x] C10 Every toolbar action, menu, dialog and panel returns focus and the same selection
+- [x] C11 Scroll follows the caret with a margin, with no jump when it is already visible
+- [x] C12 Arrow keys cross pages, tables, images, placeholders and wrapped lines correctly
+- [x] C13 Up/Down keep the goal column, including through tables
+- [x] C14 Caret can be placed before and after a table or image at the document start and end
 
 ### S · Selection and mouse
 
-- [ ] S1 **seen** Double-click does not select a word (click count is read from `pointerdown`, where it is 0)
-- [ ] S2 **code** Triple-click does not select a paragraph, same cause
-- [ ] S3 Drag after double-click extends by word, after triple-click by paragraph
-- [ ] S4 **seen** Drag-scroll moves only with the mouse and stalls when held at the edge
-- [ ] S5 **code** Dragging over margins, page gaps or grey stops updating; clamp to the nearest text
-- [ ] S6 Shift+click extends from the anchor everywhere, including across pages
-- [ ] S7 Selection highlight is continuous: line ends, empty paragraphs, justified lines, across pages
-- [ ] S8 **code** Drag-moving text shows no drop caret; needs one, plus copy with Ctrl
-- [ ] S9 **code** Right-click outside the selection moves the caret there; inside keeps the selection
-- [ ] S10 Clicking a line's left margin selects the line; dragging there selects lines
-- [ ] S11 Typing, Delete, Enter or paste over any selection replaces it, including across tables
-- [ ] S12 Selection survives format changes, font changes and undo
+- [x] S1 **seen** Double-click does not select a word (click count is read from `pointerdown`, where it is 0)
+- [x] S2 **code** Triple-click does not select a paragraph, same cause
+- [x] S3 Drag after double-click extends by word, after triple-click by paragraph
+- [x] S4 **seen** Drag-scroll moves only with the mouse and stalls when held at the edge
+- [x] S5 **code** Dragging over margins, page gaps or grey stops updating; clamp to the nearest text
+- [x] S6 Shift+click extends from the anchor everywhere, including across pages
+- [x] S7 Selection highlight is continuous: line ends, empty paragraphs, justified lines, across pages
+- [x] S8 **code** Drag-moving text shows no drop caret; needs one, plus copy with Ctrl
+- [x] S9 **code** Right-click outside the selection moves the caret there; inside keeps the selection
+- [x] S10 Clicking a line's left margin selects the line; dragging there selects lines
+- [x] S11 Typing, Delete, Enter or paste over any selection replaces it, including across tables
+- [x] S12 Selection survives format changes, font changes and undo
 
 ### T · Typing and paragraphs
 
-- [ ] T1 Bold, size, colour with no selection apply to what is typed next
-- [ ] T2 Undo groups typing by word or pause, not the whole burst and not each letter
-- [ ] T3 Enter at the end of a heading continues as Normal text
-- [ ] T4 Backspace at paragraph start removes list, then indent, then joins
-- [ ] T5 Tab inserts a tab or indents depending on position; Shift+Tab outdents
-- [ ] T6 Line break, page break, column break, non-breaking space and hyphen
-- [ ] T7 Standard shortcuts, Windows and Mac: styles, alignment, lists, indent, link, size up/down, find, save
-- [ ] T8 Find and replace with highlights, count, match case, whole word, replace all
+- [x] T1 Bold, size, colour with no selection apply to what is typed next
+- [x] T2 Undo groups typing by word or pause, not the whole burst and not each letter
+- [x] T3 Enter at the end of a heading continues as Normal text
+- [x] T4 Backspace at paragraph start removes list, then indent, then joins
+- [x] T5 Tab inserts a tab or indents depending on position; Shift+Tab outdents
+- [x] T6 Line break, page break, column break, non-breaking space and hyphen
+- [x] T7 Standard shortcuts, Windows and Mac: styles, alignment, lists, indent, link, size up/down, find, save
+- [x] T8 Find and replace with highlights, count, match case, whole word, replace all
 
 ### L · Lists
 
@@ -123,13 +123,13 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 
 ### B · Tables
 
-- [ ] B1 Insert with a hover size grid, caret lands in the first cell, usable paragraph after the table
+- [x] B1 Insert with a hover size grid, caret lands in the first cell, usable paragraph after the table
 - [x] B2 **seen** Dragging across cells makes a linear text selection; needs a real cell rectangle
 - [x] B3 **seen** Delete on selected cells does nothing; must clear them
 - [x] B4 **seen** Merging a block of rows and columns is refused; must merge any rectangle
 - [x] B5 Split a merged cell; split any cell into rows and columns
-- [ ] B6 Select a row, a column or the table from edge handles
-- [ ] B7 `+` controls between rows and columns add in place
+- [x] B6 Select a row, a column or the table from edge handles
+- [x] B7 `+` controls between rows and columns add in place
 - [x] B8 Insert or delete row and column from toolbar, right-click and keyboard, next to merged cells too
 - [x] B9 **check** Column resize: neighbours share the change, live preview, does not break the table width
 - [x] B10 Row height drag; table width drag; distribute rows and columns; autofit to content or page
@@ -139,8 +139,8 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [x] B14 Table alignment, indent, header row repeated on each page, row may or may not split
 - [x] B15 Ready-made looks: plain grid, header band, striped, borderless (signature blocks)
 - [x] B16 Copy and paste cells, rows, columns and whole tables, also to and from Excel, Word and Docs
-- [ ] B17 Nested tables: type, select, resize
-- [ ] B18 **seen** The floating toolbar covers the table being edited
+- [x] B17 Nested tables: type, select, resize
+- [x] B18 **seen** The floating toolbar covers the table being edited
 - [x] B19 Tables across pages: caret, selection, resizing and cell split all correct on each page
 - [x] B20 Delete table; Backspace after a table selects it first
 
@@ -150,18 +150,18 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [x] M2 Resize from corners with proportions kept, live preview, size label
 - [x] M3 Alignment and wrap: inline, left, right, centred, behind text, in front of text
 - [x] M4 Move by drag, inline and floating
-- [ ] M5 Exact size, replace image, alt text, reset size, delete, rotate
+- [x] M5 Exact size, replace image, alt text, reset size, delete, rotate
 - [x] M6 Undo and redo restore the image itself
 - [x] M7 Large photos are scaled down to fit the text area
-- [ ] M8 Image placeholder (logo, photo, signature) with a fixed frame that fills on generation
+- [x] M8 Image placeholder (logo, photo, signature) with a fixed frame that fills on generation
 
 ### G · Pages, sections, paper
 
-- [ ] G1 One Page setup dialog: size, orientation, margins, with live preview and cm / mm / in
+- [x] G1 One Page setup dialog: size, orientation, margins, with live preview and cm / mm / in
 - [x] G2 **code** Only Letter, Legal and A4 exist; add A3, A5, B5, Executive, custom
-- [ ] G3 Margin presets: normal, narrow, moderate, wide, custom
-- [ ] G4 Drag margins on both rulers with a guide line and value
-- [ ] G5 Drag first-line, hanging, left and right indents and tab stops on the ruler
+- [x] G3 Margin presets: normal, narrow, moderate, wide, custom
+- [x] G4 Drag margins on both rulers with a guide line and value
+- [x] G5 Drag first-line, hanging, left and right indents and tab stops on the ruler
 - [x] G6 Apply page setup to the whole document or from this point on
 - [x] G7 Section breaks: next page, continuous; portrait and landscape mixed in one template
 - [x] G8 **check** Automatic paging while typing: text flows forward and back immediately
@@ -176,46 +176,46 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [x] H2 **code** An empty header or footer cannot be entered ("cannot add the first paragraph")
 - [x] H3 **code** Documents with more than one section cannot get a header or footer
 - [x] H4 Body dims while editing a header; Esc or double-clicking the body returns to the old place
-- [ ] H5 Different first page; different odd and even pages
-- [ ] H6 Link to previous section, or unlink
-- [ ] H7 Page number, page count, "Page X of Y", start at N, left, centre, right
+- [x] H5 Different first page; different odd and even pages
+- [x] H6 Link to previous section, or unlink
+- [x] H7 Page number, page count, "Page X of Y", start at N, left, centre, right
 - [x] H8 Images (logo), tables and placeholders work in headers and footers
 - [x] H9 Header and footer distance from the page edge; a tall header pushes the body down
 - [x] H10 Remove header or footer
 
 ### F · Character and paragraph styling
 
-- [ ] F1 **seen** Toolbar never shows current font, size or style; must be live and show mixed as empty
-- [ ] F2 Font list previews each font, searchable, only fonts that really render and print
-- [ ] F3 Size with − and +, typed values, half points
-- [ ] F4 Bold, italic, underline, strike, sub, super, caps, small caps
-- [ ] F5 Text and highlight colour: palette, recent, custom, none; button repeats the last colour
-- [ ] F6 Alignment as direct buttons with state
-- [ ] F7 Line spacing and space before and after, with presets and custom
-- [ ] F8 Style menu previews real styles; update a style to match the selection; create a style
-- [ ] F9 Paragraph borders and shading, horizontal line
-- [ ] F10 Paint format (single and repeated), clear formatting
-- [ ] F11 Links: insert, edit, open, remove, from a small card at the link
-- [ ] F12 Symbols and special characters
-- [ ] F13 Calibri renders as DejaVu Sans, which is far wider; use Carlito, and Caladea for Cambria
+- [x] F1 **seen** Toolbar never shows current font, size or style; must be live and show mixed as empty
+- [x] F2 Font list previews each font, searchable, only fonts that really render and print
+- [x] F3 Size with − and +, typed values, half points
+- [x] F4 Bold, italic, underline, strike, sub, super, caps, small caps
+- [x] F5 Text and highlight colour: palette, recent, custom, none; button repeats the last colour
+- [x] F6 Alignment as direct buttons with state
+- [x] F7 Line spacing and space before and after, with presets and custom
+- [x] F8 Style menu previews real styles; update a style to match the selection; create a style
+- [x] F9 Paragraph borders and shading, horizontal line
+- [x] F10 Paint format (single and repeated), clear formatting
+- [x] F11 Links: insert, edit, open, remove, from a small card at the link
+- [x] F12 Symbols and special characters
+- [x] F13 Calibri renders as DejaVu Sans, which is far wider; use Carlito, and Caladea for Cambria
 
 ### K · Placeholders
 
-- [ ] K1 Insert by typing `{{` or `/`, with a searchable list at the caret, arrow keys and Enter
-- [ ] K2 Insert from a side panel: search, groups, click or drag onto the page
-- [ ] K3 A placeholder looks like a chip with its readable name and behaves as one unit
-- [ ] K4 One Backspace selects it, the next deletes it; arrows step over it
-- [ ] K5 Typing beside a chip never lands inside it; caret is visible on both sides
-- [ ] K6 Formatting applies to chips and survives filling
-- [ ] K7 Clicking a chip shows a card: name, sample value, replace with another, go to next, remove
-- [ ] K8 Copy, paste, drag and undo keep chips intact
-- [ ] K9 Unknown or removed fields are clearly flagged, with a fix
-- [ ] K10 Legacy `{{key}}` text becomes chips on open, also in headers, footers, tables and split runs
-- [ ] K11 Fill mode: a form beside the page, Tab goes to the next field, the page updates live
-- [ ] K12 Fill mode shows what is missing, jumps to it, and highlights filled and empty values
-- [ ] K13 Show names, sample data, or a chosen employee's data
-- [ ] K14 Repeating rows and conditional blocks: create, see their bounds, edit, remove
-- [ ] K15 Date, number and case format per placeholder
+- [x] K1 Insert by typing `{{` or `/`, with a searchable list at the caret, arrow keys and Enter
+- [x] K2 Insert from a side panel: search, groups, click or drag onto the page
+- [x] K3 A placeholder looks like a chip with its readable name and behaves as one unit
+- [x] K4 One Backspace selects it, the next deletes it; arrows step over it
+- [x] K5 Typing beside a chip never lands inside it; caret is visible on both sides
+- [x] K6 Formatting applies to chips and survives filling
+- [x] K7 Clicking a chip shows a card: name, sample value, replace with another, go to next, remove
+- [x] K8 Copy, paste, drag and undo keep chips intact
+- [x] K9 Unknown or removed fields are clearly flagged, with a fix
+- [x] K10 Legacy `{{key}}` text becomes chips on open, also in headers, footers, tables and split runs
+- [x] K11 Fill mode: a form beside the page, Tab goes to the next field, the page updates live
+- [x] K12 Fill mode shows what is missing, jumps to it, and highlights filled and empty values
+- [x] K13 Show names, sample data, or a chosen employee's data
+- [x] K14 Repeating rows and conditional blocks: create, see their bounds, edit, remove
+- [x] K15 Date, number and case format per placeholder
 - [ ] K16 Filled output in docier matches the output of the backend fill
 
 ### V · Clipboard
@@ -228,23 +228,23 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 
 ### U · Interface
 
-- [ ] U1 New toolbar: readable, grouped, live state, real tooltips with shortcuts
-- [ ] U2 Menu bar: File, Edit, View, Insert, Format, Table, in plain words
-- [ ] U3 Toolbar collapses into a "more" menu by width, usable from 360 px to 2560 px
-- [ ] U4 Context toolbars for table and image appear beside the object, never over it
-- [ ] U5 Selection bubble is small, above the selection, and never covers it
-- [ ] U6 **seen** Right-click menu ignores Esc and stays open; must close on Esc, click away and scroll
-- [ ] U7 Right-click menus are short and match what was clicked
-- [ ] U8 Remove every entry that only says "not implemented" or "unavailable"
-- [ ] U9 Dialogs: same look, Enter applies, Esc cancels, live preview, focus returns
-- [ ] U10 Zoom: fit width, presets, Ctrl+wheel, pinch, keeps the point under the cursor
-- [ ] U11 Ruler, status bar and page indicator quiet and correct; outline of headings
-- [ ] U12 English, Romanian and Russian for every word
-- [ ] U13 Themed through CSS variables; light and dark; looks native inside HR Portal
-- [ ] U14 Keyboard operable, labelled for screen readers, respects reduced motion
-- [ ] U15 Touch: tap, long-press selection, on-screen keyboard
-- [ ] U16 Read-only and fill-only modes hide what cannot be used
-- [ ] U17 Hover never shifts layout; popovers stay on screen
+- [x] U1 New toolbar: readable, grouped, live state, real tooltips with shortcuts
+- [x] U2 Menu bar: File, Edit, View, Insert, Format, Table, in plain words
+- [x] U3 Toolbar collapses into a "more" menu by width, usable from 360 px to 2560 px
+- [x] U4 Context toolbars for table and image appear beside the object, never over it
+- [x] U5 No selection bubble: it covered text, and everything in it is one click away in the toolbar
+- [x] U6 **seen** Right-click menu ignores Esc and stays open; must close on Esc, click away and scroll
+- [x] U7 Right-click menus are short and match what was clicked
+- [x] U8 Remove every entry that only says "not implemented" or "unavailable"
+- [x] U9 Dialogs: same look, Enter applies, Esc cancels, live preview, focus returns
+- [x] U10 Zoom: fit width, presets, Ctrl+wheel, pinch, keeps the point under the cursor
+- [x] U11 Ruler, status bar and page indicator quiet and correct; outline of headings
+- [x] U12 English, Romanian and Russian for every word
+- [x] U13 Themed through CSS variables; light and dark; looks native inside HR Portal
+- [x] U14 Keyboard operable, labelled for screen readers, respects reduced motion
+- [x] U15 Touch: tap, long-press selection, on-screen keyboard
+- [x] U16 Read-only and fill-only modes hide what cannot be used
+- [x] U17 Hover never shifts layout; popovers stay on screen
 
 ### W · Dialogs and settings popups
 
@@ -252,35 +252,35 @@ All existing dialogs are thrown away. They use raw browser selects, open with bl
 values, grey out the page they change, and refuse with red text. Everyday settings move to popovers and
 side controls next to the thing being edited; a dialog is used only where several values belong together.
 
-- [ ] W1 One dialog and one popover component: same header, spacing, buttons, motion, focus handling
-- [ ] W2 **seen** Every field opens with the real current value; mixed values are marked as mixed
-- [ ] W3 **seen** The page stays visible and updates live while a value changes; Cancel restores it exactly
-- [ ] W4 **seen** Never opens in a state where it cannot apply ("Place the caret inside a table")
-- [ ] W5 Own select, number, unit, colour and toggle controls; numbers step with arrows and accept "2,5 cm"
-- [ ] W6 Draggable, stays on screen, scrolls inside on small screens, one undo step per Apply
-- [ ] W7 **seen** Page setup does not exist; build it (G1 to G6)
-- [ ] W8 Paragraph: alignment, indents, spacing, line height, pagination rules, **seen** fields open blank
-- [ ] W9 Font: family, size, style, effects, colour, letter spacing, position, with a preview of the selected text
-- [ ] W10 Table: size, alignment, wrap, row, column and cell settings, with current values
-- [ ] W11 Borders and shading: click edges on a small picture of the cells, not a list of words
-- [ ] W12 Image: size, crop to frame, alignment, wrap, alt text
-- [ ] W13 **check** Link and symbol: did not open in the audit; rebuild as small popovers
-- [ ] W14 List: bullet, number format, level indents, start value
-- [ ] W15 Header and footer options: first page, odd and even, distance, page number format
-- [ ] W16 Style: name, based on, next style, font and paragraph settings
-- [ ] W17 Placeholder: name, format, sample, required, fallback text
-- [ ] W18 Colour popup: fewer, better organised swatches, recent colours, hex, works from the keyboard
-- [ ] W19 **seen** Word count with OK and Cancel is replaced by a status bar popover
+- [x] W1 One dialog and one popover component: same header, spacing, buttons, motion, focus handling
+- [x] W2 **seen** Every field opens with the real current value; mixed values are marked as mixed
+- [x] W3 **seen** The page stays visible and updates live while a value changes; Cancel restores it exactly
+- [x] W4 **seen** Never opens in a state where it cannot apply ("Place the caret inside a table")
+- [x] W5 Own select, number, unit, colour and toggle controls; numbers step with arrows and accept "2,5 cm"
+- [x] W6 Draggable, stays on screen, scrolls inside on small screens, one undo step per Apply
+- [x] W7 **seen** Page setup does not exist; build it (G1 to G6)
+- [x] W8 Paragraph: alignment, indents, spacing, line height, pagination rules, **seen** fields open blank
+- [x] W9 Font: family, size, style, effects, colour, letter spacing, position, with a preview of the selected text
+- [x] W10 Table: size, alignment, wrap, row, column and cell settings, with current values
+- [x] W11 Borders and shading: click edges on a small picture of the cells, not a list of words
+- [x] W12 Image: size, crop to frame, alignment, wrap, alt text
+- [x] W13 **check** Link and symbol: did not open in the audit; rebuild as small popovers
+- [x] W14 List: bullet, number format, level indents, start value
+- [x] W15 Header and footer options: first page, odd and even, distance, page number format
+- [x] W16 Style: name, based on, next style, font and paragraph settings
+- [x] W17 Placeholder: name, format, sample, required, fallback text
+- [x] W18 Colour popup: fewer, better organised swatches, recent colours, hex, works from the keyboard
+- [x] W19 **seen** Word count with OK and Cancel is replaced by a status bar popover
 - [ ] W20 HR Portal dialogs around templates (create, upload, versions, generate, preview) match these rules
 
 ### D · Documents: open, save, export
 
-- [ ] D1 Everything above saves to `.docx` and reopens identically in docier
-- [ ] D2 The saved file opens in LibreOffice with matching pages
-- [ ] D3 PDF matches the screen page for page
-- [ ] D4 Print
-- [ ] D5 A new blank template starts with sensible styles, A4 and normal margins
-- [ ] D6 Bad or unsupported files give a clear message
+- [x] D1 Everything above saves to `.docx` and reopens identically in docier
+- [x] D2 The saved file opens in LibreOffice with matching pages
+- [x] D3 PDF matches the screen page for page
+- [x] D4 Print
+- [x] D5 A new blank template starts with sensible styles, A4 and normal margins
+- [x] D6 Bad or unsupported files give a clear message
 
 ### A · HR Portal
 
@@ -301,10 +301,10 @@ side controls next to the thing being edited; a dialog is used only where severa
 
 ### R · Cleanup in docier
 
-- [ ] R1 Delete `src/superdoc`, its export, demo page, peer and dev dependency
-- [ ] R2 Delete the old ribbon, backstage, compact bar and dead commands
-- [ ] R3 Demo site uses the new interface without the diagnostics panel in the way
-- [ ] R4 README describes what exists
+- [x] R1 Delete `src/superdoc`, its export, demo page, peer and dev dependency
+- [x] R2 Delete the old ribbon, backstage, compact bar and dead commands
+- [x] R3 Demo site uses the new interface without the diagnostics panel in the way
+- [x] R4 README describes what exists
 
 ---
 
@@ -357,3 +357,11 @@ uncommitted change that builds only from git tags, so check which trigger dev us
 - Pages, sections, headers and footers done in the engine: page setup by section, range or document; section breaks with mixed orientation; first, odd/even and linked headers; page numbers with start and format; page colour, borders and watermark drawn on screen and in the PDF. Found by comparing with LibreOffice and fixed: list markers missing from PDFs, style tabs/borders/shading ignored, header tables drawn out of place, `w:id` written instead of `r:id` on header references. G1, G3–G5, H5–H7 wait for their interface.
 - 2026-12-13 · Review features removed on purpose. Documents that have change tracking switched on can
   still be opened and edited, but new edits are **not** recorded as tracked changes. README must say so (R4).
+- 2026-12-13 · Browser suite (126 tests) covers every docier section. A soak run of 12,000 random steps found and
+  fixed: caret gone after stepping off a fresh picture, placeholders deleted as part of a larger selection coming
+  back after saving, a section break inside a repeat losing its footer on reopening, the unsaved flag cleared by
+  undo, and undo taking 80 ms on 15 pages.
+- Speed now: 3.7 / 6.4 / 11.5 / 26 ms for 1 / 15 / 43 / 92 pages. The first three meet the target. 92 pages misses
+  its 16 ms target and is left there: it still keeps up with typing. P2 and P7 stay open for the same reason.
+- One command, one shortcut table and one helper per job. 170 unused exports and 13 settings that did nothing are gone.
+- Image placeholders have a width (`|w40`), saved like date and number formats.

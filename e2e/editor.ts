@@ -12,7 +12,7 @@ interface Demo {
     };
     readonly document: { save(): Promise<Uint8Array> };
     readonly placeholders: {
-      list(): readonly { readonly key: string; readonly known: boolean }[];
+      list(): readonly { readonly key: string; readonly known: boolean; readonly range: { readonly start: number; readonly end: number } }[];
       blocks(): readonly { readonly kind: string; readonly key: string }[];
       readonly settings: { readonly data: Record<string, unknown> };
     };
@@ -69,7 +69,10 @@ export const LONG = Array.from(
 export class Editor {
   readonly errors: string[] = [];
 
-  constructor(readonly page: Page) {
+  readonly page: Page;
+
+  constructor(page: Page) {
+    this.page = page;
     page.on('pageerror', (error) => this.errors.push(error.message));
     page.on('console', (message) => {
       if (message.type() === 'error') this.errors.push(message.text());

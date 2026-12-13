@@ -116,7 +116,7 @@ export class PlaceholderBook implements PlaceholderView {
     }
     const value = this.valueOf(control, parsed.key);
     if (!hasValue(value)) return { text: name, state: 'missing' };
-    const picture = this.pictureOf(parsed.key, value);
+    const picture = this.pictureOf(parsed.key, value, parsed.format);
     if (picture !== undefined) return { text: name, state: 'value', drawing: picture.drawing };
     const text = textOfValue(value, parsed.format, locale);
     return text === '' ? { text: name, state: 'missing' } : { text, state: 'value' };
@@ -130,8 +130,8 @@ export class PlaceholderBook implements PlaceholderView {
     return this.known.catalogue?.defaultLocale ?? 'en-US';
   }
 
-  private pictureOf(key: string, value: unknown): Picture | undefined {
-    const id = `${PICTURE_PREFIX}${key}`;
+  private pictureOf(key: string, value: unknown, format: string | undefined): Picture | undefined {
+    const id = `${PICTURE_PREFIX}${key}|${format ?? ''}`;
     const cached = this.pictures.get(id);
     if (cached?.value === value) return cached;
     const bytes = readyImageBytes(value);
@@ -139,7 +139,7 @@ export class PlaceholderBook implements PlaceholderView {
     const picture: Picture = {
       value,
       source: { id, bytes: bytes.bytes, mimeType: bytes.mimeType },
-      drawing: pictureDrawing({ bytes, value, relationshipId: id, name: this.nameOf(key), id: 1 }),
+      drawing: pictureDrawing({ bytes, value, relationshipId: id, name: this.nameOf(key), id: 1, format }),
     };
     this.pictures.set(id, picture);
     return picture;

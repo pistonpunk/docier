@@ -409,36 +409,21 @@ export interface DocierEventMap extends EventMap {
 
 export type InstanceState = 'created' | 'mounting' | 'ready' | 'reconfiguring' | 'destroyed';
 
-export type ChromeMode = 'full' | 'compact' | 'minimal' | 'none';
-
 export interface EditingConfig {
   readonly coalesceWindowMs: number;
   readonly undoDepth: number;
-  readonly undoMemoryMb: number;
-  readonly smartQuotes: boolean;
-  readonly overwriteDefault: boolean;
-}
-
-export interface AuthorConfig {
-  readonly name: string;
-  readonly initials: string;
 }
 
 export interface PermissionsConfig {
   readonly readOnly: boolean;
-  readonly allow: readonly PermissionKey[];
   readonly deny?: readonly string[];
-  readonly regionEnforcement: boolean;
 }
 
 export interface TokenizationConfig {
   readonly enabled: boolean;
 }
 
-export type ThemeMode = 'system' | 'light' | 'dark';
-
 export interface UiConfig {
-  readonly chrome: ChromeMode;
   readonly mountDetached: 'allow' | 'reject';
   readonly ariaLabel?: string;
 }
@@ -453,100 +438,26 @@ export interface DocumentConfig {
   readonly autoFocus: boolean;
 }
 
-export interface A11yConfig {
-  readonly announceSelection: boolean;
-  readonly role: 'document' | 'application';
-}
-
-export interface PerformanceConfig {
-  readonly deferLayoutMs: number;
-}
-
-export interface StorageConfig {
-  readonly enabled: boolean;
-}
-
-export interface ExportConfig {
-  readonly fontMissing: 'fallback' | 'fail' | 'blank';
-}
-
 export interface ThemeConfig {
   readonly vars: Readonly<Record<string, string>>;
-  readonly mode: ThemeMode;
-}
-
-export interface TelemetryConfig {
-  readonly enabled: boolean;
-}
-
-export interface PluginConfig {
-  readonly allowDocumentFeatures: boolean;
-}
-
-export interface DebugConfig {
-  readonly includeValues: boolean;
-  readonly logCommands: boolean;
 }
 
 export interface LayoutConfig {
   readonly fonts?: FontLibrary;
-  readonly compatibility: Readonly<Record<string, string>>;
-  readonly extensions: Readonly<Record<string, string>>;
   readonly measurer?: TextMeasurer;
 }
 
-export interface TransportConfig {
-  readonly workerUrl?: string;
-}
-
-export interface ImageCompressionConfig {
-  readonly quality: number;
-}
-
-export interface ImageEncodeRequest {
-  readonly bytes: Uint8Array;
-  readonly mimeType: string;
-  readonly quality: number;
-}
-
-export interface ImageEncodeResult {
-  readonly bytes: Uint8Array;
-  readonly mimeType?: string;
-}
-
-export type ImageEncoder = (
-  request: ImageEncodeRequest,
-) => Promise<ImageEncodeResult | undefined>;
-
 export interface EditorConfig {
   locale: LocaleCode;
-  fallbackLocale: LocaleCode;
-  messages: Readonly<Partial<Record<LocaleCode, Readonly<Record<string, string>>>>>;
   document: DocumentConfig;
   editing: EditingConfig;
-  author: AuthorConfig;
   permissions: PermissionsConfig;
   tokenization: TokenizationConfig;
-  a11y: A11yConfig;
-  performance: PerformanceConfig;
-  storage: StorageConfig;
-  export: ExportConfig;
   theme: ThemeConfig;
   ui: UiConfig;
   keyboard: KeyboardConfig;
-  telemetry: TelemetryConfig;
-  plugins: PluginConfig;
-  debug: DebugConfig;
-  maxInstancesPerPage: number;
-  onError?: (error: DocierError) => void;
-  units: { imageDpi: number };
-  images: {
-    maxPixels: number;
-    compression: ImageCompressionConfig;
-    encode?: ImageEncoder;
-  };
   layout: LayoutConfig;
-  transport: TransportConfig;
+  maxInstancesPerPage: number;
 }
 
 export type DeepPartial<T> = {

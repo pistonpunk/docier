@@ -1,6 +1,6 @@
 import type { Placeholder } from '../edit/placeholders/list.js';
 import type { PlaceholderChoice } from '../edit/placeholders/suggest.js';
-import { CASE_FORMATS, DATE_FORMATS, NUMBER_FORMATS, presentText } from '../tokens/present.js';
+import { CASE_FORMATS, DATE_FORMATS, NUMBER_FORMATS, PICTURE_WIDTHS_MM, presentText } from '../tokens/present.js';
 import type { PlaceholderFormat } from '../tokens/present.js';
 import type { Ui } from './context.js';
 import type { Choice } from './controls.js';
@@ -44,7 +44,9 @@ export const chipCard = (ui: Ui): { readonly element: HTMLElement; show(placehol
       const { type, format: before } = current;
       const chosen = value === '' ? undefined : value;
       const next: PlaceholderFormat =
-        type === 'date'
+        current.kind === 'image'
+          ? { widthMm: chosen === undefined ? undefined : Number(chosen) }
+          : type === 'date'
           ? { ...before, date: chosen as PlaceholderFormat['date'] }
           : type === 'number'
             ? { ...before, number: chosen as PlaceholderFormat['number'] }
@@ -54,6 +56,12 @@ export const chipCard = (ui: Ui): { readonly element: HTMLElement; show(placehol
   });
   const formatChoices = (placeholder: Placeholder): readonly Choice<string>[] => {
     const sample = (value: string, patch: PlaceholderFormat): string => presentText(value, patch, locale);
+    if (placeholder.kind === 'image') {
+      return [
+        { value: '', label: ui.t('originalSize') },
+        ...PICTURE_WIDTHS_MM.map((width) => ({ value: String(width), label: ui.t('widthCm', { value: String(width / 10) }) })),
+      ];
+    }
     if (placeholder.type === 'date') {
       return [
         { value: '', label: ui.t('asEntered') },
@@ -120,10 +128,10 @@ export const chipCard = (ui: Ui): { readonly element: HTMLElement; show(placehol
               : ui.t('example', { value: sample }),
       );
       note.toggleAttribute('data-bad', !placeholder.known);
-      const text = placeholder.kind === 'field' && placeholder.type !== 'boolean';
+      const text = placeholder.type !== 'boolean';
       format.element.hidden = !text;
-      const { date, number, case: letters } = placeholder.format;
-      const value = placeholder.type === 'date' ? date : placeholder.type === 'number' ? number : letters;
+      const { date, number, case: letters, widthMm } = placeholder.format;
+      const value = placeholder.kind === 'image' ? widthMm?.toString() : placeholder.type === 'date' ? date : placeholder.type === 'number' ? number : letters;
       if (text) format.set(value ?? '', formatChoices(placeholder));
     },
   };

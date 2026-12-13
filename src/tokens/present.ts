@@ -4,6 +4,8 @@ export const DATE_FORMATS = ['short', 'long', 'month', 'year', 'iso'] as const;
 export const NUMBER_FORMATS = ['number', 'number2', 'plain'] as const;
 export const CASE_FORMATS = ['upper', 'lower', 'title', 'sentence'] as const;
 
+export const PICTURE_WIDTHS_MM = [20, 30, 40, 60, 80, 120, 160] as const;
+
 export type DateFormat = (typeof DATE_FORMATS)[number];
 export type NumberFormat = (typeof NUMBER_FORMATS)[number];
 export type CaseFormat = (typeof CASE_FORMATS)[number];
@@ -12,7 +14,10 @@ export interface PlaceholderFormat {
   readonly date?: DateFormat | undefined;
   readonly number?: NumberFormat | undefined;
   readonly case?: CaseFormat | undefined;
+  readonly widthMm?: number | undefined;
 }
+
+const WIDTH = /^w([1-9]\d{0,2})$/;
 
 interface MonthNames {
   readonly inDate: readonly string[];
@@ -58,17 +63,19 @@ const isOneOf = <T extends string>(list: readonly T[], value: string): value is 
   (list as readonly string[]).includes(value);
 
 export const parseFormat = (text: string | undefined): PlaceholderFormat => {
-  const out: { date?: DateFormat; number?: NumberFormat; case?: CaseFormat } = {};
+  const out: { date?: DateFormat; number?: NumberFormat; case?: CaseFormat; widthMm?: number } = {};
   for (const part of (text ?? '').split(',')) {
     if (isOneOf(DATE_FORMATS, part)) out.date = part;
     else if (isOneOf(NUMBER_FORMATS, part)) out.number = part;
     else if (isOneOf(CASE_FORMATS, part)) out.case = part;
+    else if (WIDTH.test(part)) out.widthMm = Number(part.slice(1));
   }
   return out;
 };
 
 export const formatText = (format: PlaceholderFormat): string =>
-  [format.date, format.number, format.case].filter((part) => part !== undefined).join(',');
+  [format.date, format.number, format.case, format.widthMm === undefined ? undefined : `w${String(format.widthMm)}`]
+    .filter((part) => part !== undefined).join(',');
 
 interface PlainDate {
   readonly day: number;

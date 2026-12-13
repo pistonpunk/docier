@@ -182,3 +182,24 @@ test('K14 a table row repeats for each child', async ({ editor }) => {
   const kept = await editor.page.evaluate(() => window.docierDemo.handle.placeholders.blocks().length);
   expect(kept).toBe(1);
 });
+
+test('M8 an image placeholder keeps the chosen width when it is filled', async ({ editor }) => {
+  const logo = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC'}`;
+  await editor.open(paragraph('Logo '), TEMPLATE);
+  await editor.press('End');
+  await editor.run('placeholder.insert', { key: 'company_logo' });
+  await editor.press('ArrowLeft');
+  await editor.click('Company logo');
+  await editor.page.locator('.dx-chip-card .dx-select').click();
+  await editor.page.locator('.dx-option', { hasText: '4 cm wide' }).click();
+  await editor.settle();
+  expect(await editor.look('placeholder.format')).toEqual({ widthMm: 40 });
+  await editor.page.evaluate((uri) => {
+    const { placeholders } = window.docierDemo.handle as unknown as { placeholders: { update(next: unknown): void } };
+    placeholders.update({ mode: 'data', data: { company_logo: { kind: 'image', source: { kind: 'dataUri', uri } } } });
+  }, logo);
+  await editor.settle(200);
+  const box = await editor.page.locator('.docier-pages img').first().boundingBox();
+  expect(Math.round(box?.width ?? 0)).toBe(Math.round((40 / 25.4) * 96));
+  expect(Math.round(box?.height ?? 0)).toBe(Math.round((40 / 25.4) * 96));
+});

@@ -31,6 +31,7 @@ interface PendingImage {
   readonly partName: string;
   readonly key: string;
   readonly value: unknown;
+  readonly format: string | undefined;
 }
 
 const isBlock = (node: XmlElement): boolean => isWElement(node, 'p') || isWElement(node, 'tbl');
@@ -99,7 +100,7 @@ export const fillDocument = async (input: FillInput): Promise<FillReport> => {
     const value = data[key];
     if (imageValueOf(value) !== undefined) {
       filled.add(key);
-      images.push({ control, partName, key, value });
+      images.push({ control, partName, key, value, format: parsed.format });
       return;
     }
     (hasValue(value) ? filled : missing).add(key);
@@ -172,6 +173,7 @@ export const fillDocument = async (input: FillInput): Promise<FillReport> => {
       value: image.value,
       relationshipId: media.relationship.id,
       name: image.key,
+      format: image.format,
       id: 100_000 + at,
       maxWidthPx: input.maxImageWidthPx,
     });

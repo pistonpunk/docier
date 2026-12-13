@@ -9,9 +9,11 @@ import {
   sizeFor,
 } from './images.js';
 import type { ImageValue } from './types.js';
+import { parseFormat } from './present.js';
 import { imageValueOf } from './values.js';
 
 const DEFAULT_WIDTH_PX = 320;
+const PX_PER_MM = 96 / 25.4;
 
 export interface PictureBytes extends ImageBytes {
   readonly extension: string;
@@ -46,13 +48,16 @@ export interface PictureRequest {
   readonly name: string;
   readonly id: number;
   readonly maxWidthPx?: number | undefined;
+  readonly format?: string | undefined;
 }
 
 export const pictureDrawing = (request: PictureRequest): XmlElement => {
   const { maxWidthPx, alt } = (request.value ?? {}) as Partial<ImageValue>;
+  const { widthMm } = parseFormat(request.format);
   const size = sizeFor({
     natural: imageDimensionsOf(request.bytes.bytes, request.bytes.mimeType),
     maxWidthPx: maxWidthPx ?? request.maxWidthPx ?? DEFAULT_WIDTH_PX,
+    widthPx: widthMm === undefined ? undefined : widthMm * PX_PER_MM,
   });
   return buildInlineDrawing({
     relationshipId: request.relationshipId,

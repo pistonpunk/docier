@@ -19,6 +19,8 @@ export const STRINGS = {
   applyTo: ['Apply to', 'Aplică la', 'Применить к'],
   arrange: ['Arrange', 'Aranjare', 'Упорядочить'],
   asEntered: ['As entered', 'Așa cum e introdus', 'Как введено'],
+  originalSize: ['Original size', 'Dimensiune originală', 'Исходный размер'],
+  widthCm: ['{value} cm wide', '{value} cm lățime', 'Ширина {value} см'],
   atLeast: ['At least', 'Cel puțin', 'Минимум'],
   automatic: ['Automatic', 'Automat', 'Авто'],
   badImage: ['This image could not be read. Use a PNG or JPEG file.', 'Imaginea nu a putut fi citită. Folosiți un fișier PNG sau JPEG.', 'Не удалось прочитать изображение. Используйте файл PNG или JPEG.'],

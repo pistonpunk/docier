@@ -21,6 +21,7 @@ export const demoCatalogue: TokenCatalogue = {
     field('salary', 'Monthly salary', 'Job', 'number', '18500'),
     field('start_date', 'Start date', 'Job', 'date', '2027-01-11'),
     field('company_name', 'Company name', 'Company', 'text', 'Example SRL'),
+    field('company_logo', 'Company logo', 'Company', 'image', ''),
     field('is_remote', 'Works remotely', 'Job', 'boolean', true),
     field('child_name', 'Child name', 'Children', 'text', 'Matei'),
     field('child_birth', 'Child date of birth', 'Children', 'date', '2020-05-01'),

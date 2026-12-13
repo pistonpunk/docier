@@ -14,72 +14,23 @@ import type {
 
 export const defaultConfig = (): EditorConfig => ({
   locale: DEFAULT_LOCALE,
-  fallbackLocale: DEFAULT_LOCALE,
-  messages: {},
   document: { docId: 'document', autoFocus: false },
-  editing: {
-    coalesceWindowMs: DEFAULT_COALESCE_WINDOW_MS,
-    undoDepth: DEFAULT_UNDO_DEPTH,
-    undoMemoryMb: 64,
-    smartQuotes: false,
-    overwriteDefault: false,
-  },
-  author: { name: 'docier', initials: 'D' },
-  permissions: { readOnly: false, allow: [], regionEnforcement: false },
+  editing: { coalesceWindowMs: DEFAULT_COALESCE_WINDOW_MS, undoDepth: DEFAULT_UNDO_DEPTH },
+  permissions: { readOnly: false },
   tokenization: { enabled: false },
-  a11y: { announceSelection: true, role: 'document' },
-  performance: { deferLayoutMs: 0 },
-  storage: { enabled: false },
-  export: { fontMissing: 'fallback' },
-  theme: { vars: {}, mode: 'system' },
-  ui: { chrome: 'none', mountDetached: 'allow' },
+  theme: { vars: {} },
+  ui: { mountDetached: 'allow' },
   keyboard: { bindings: {}, shortcutsEnabled: true },
-  telemetry: { enabled: false },
-  plugins: { allowDocumentFeatures: false },
-  debug: { includeValues: false, logCommands: false },
+  layout: {},
   maxInstancesPerPage: DEFAULT_MAX_INSTANCES_PER_PAGE,
-  units: { imageDpi: 96 },
-  images: { maxPixels: 32_000_000, compression: { quality: 0.85 } },
-  layout: { compatibility: {}, extensions: {} },
-  transport: {},
 });
 
 const RELOAD_KEYS: readonly string[] = [
   'document',
-  'storage',
   'layout.fonts',
   'layout.measurer',
-  'export',
-  'ui.chrome',
   'tokenization.enabled',
   'maxInstancesPerPage',
-];
-
-const KNOWN_KEYS: readonly string[] = [
-  'locale',
-  'fallbackLocale',
-  'messages',
-  'document',
-  'editing',
-  'author',
-  'permissions',
-  'tokenization',
-  'a11y',
-  'performance',
-  'storage',
-  'export',
-  'theme',
-  'ui',
-  'keyboard',
-  'telemetry',
-  'plugins',
-  'debug',
-  'maxInstancesPerPage',
-  'onError',
-  'units',
-  'images',
-  'layout',
-  'transport',
 ];
 
 type FieldType = 'number' | 'string' | 'boolean' | 'object' | 'array' | 'function' | 'value';
@@ -88,44 +39,17 @@ interface FieldTable {
   readonly [key: string]: FieldType | FieldTable;
 }
 
-const LAYOUT_SHAPE: FieldTable = {
-  fonts: 'value',
-  compatibility: 'object',
-  extensions: 'object',
-  measurer: 'value',
-};
-
 const SHAPES: FieldTable = {
+  locale: 'string',
   document: { docId: 'string', autoFocus: 'boolean' },
-  editing: {
-    coalesceWindowMs: 'number',
-    undoDepth: 'number',
-    undoMemoryMb: 'number',
-    smartQuotes: 'boolean',
-    overwriteDefault: 'boolean',
-  },
-  author: { name: 'string', initials: 'string' },
-  permissions: {
-    readOnly: 'boolean',
-    allow: 'array',
-    deny: 'array',
-    regionEnforcement: 'boolean',
-  },
+  editing: { coalesceWindowMs: 'number', undoDepth: 'number' },
+  permissions: { readOnly: 'boolean', deny: 'array' },
   tokenization: { enabled: 'boolean' },
-  a11y: { announceSelection: 'boolean', role: 'string' },
-  performance: { deferLayoutMs: 'number' },
-  storage: { enabled: 'boolean' },
-  export: { fontMissing: 'string' },
-  theme: { vars: 'object', mode: 'string' },
-  ui: { chrome: 'string', mountDetached: 'string', ariaLabel: 'string' },
+  theme: { vars: 'object' },
+  ui: { mountDetached: 'string', ariaLabel: 'string' },
   keyboard: { bindings: 'object', shortcutsEnabled: 'boolean' },
-  telemetry: { enabled: 'boolean' },
-  plugins: { allowDocumentFeatures: 'boolean' },
-  debug: { includeValues: 'boolean', logCommands: 'boolean' },
-  units: { imageDpi: 'number' },
-  images: { maxPixels: 'number' },
-  layout: LAYOUT_SHAPE,
-  transport: {},
+  layout: { fonts: 'value', measurer: 'value' },
+  maxInstancesPerPage: 'number',
 };
 
 const isPlain = (value: unknown): value is Record<string, unknown> =>
@@ -178,18 +102,12 @@ const mergeInto = (
     }
     if (isPlain(value) && isPlain(target[key] ?? {})) {
       const nested = { ...(target[key] as Record<string, unknown>) };
-      mergeInto(nested, value, path, unknown, warnings, childShapeOf(path, key, field));
+      mergeInto(nested, value, path, unknown, warnings, childShapeOf(field));
       target[key] = nested;
       continue;
     }
     target[key] = value;
   }
-};
-
-const SHAPE_CHILDREN: Readonly<Record<string, FieldTable>> = {
-  layout: LAYOUT_SHAPE,
-  images: { maxPixels: 'number', compression: 'object' },
-  'images.compression': { quality: 'number' },
 };
 
 export const mergeConfig = (base: EditorConfig, patch: EditorConfigPatch | undefined): MergeReport => {
@@ -200,7 +118,7 @@ export const mergeConfig = (base: EditorConfig, patch: EditorConfigPatch | undef
   const source = patch as unknown as Record<string, unknown>;
   for (const key of Object.keys(source)) {
     if (source[key] === undefined) continue;
-    if (!KNOWN_KEYS.includes(key)) {
+    if (!(key in SHAPES)) {
       unknown.push(key);
       warnings.push({
         code: 'config-validation',
@@ -253,11 +171,8 @@ export const applyPatch = (
   };
 };
 
-const childShapeOf = (path: string, key: string, field: FieldType | FieldTable | undefined): FieldTable | undefined => {
-  const declared = SHAPE_CHILDREN[path] ?? SHAPE_CHILDREN[key];
-  if (declared !== undefined) return declared;
-  return typeof field === 'object' ? field : undefined;
-};
+const childShapeOf = (field: FieldType | FieldTable | undefined): FieldTable | undefined =>
+  typeof field === 'object' ? field : undefined;
 
 const walkPaths = (
   value: Record<string, unknown> | undefined,
@@ -273,7 +188,7 @@ const walkPaths = (
     visit(path);
     if (field === 'value') continue;
     if (isPlain(value[key])) {
-      walkPaths(value[key] as Record<string, unknown>, path, visit, childShapeOf(path, key, field));
+      walkPaths(value[key] as Record<string, unknown>, path, visit, childShapeOf(field));
     }
   }
 };

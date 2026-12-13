@@ -185,6 +185,7 @@ export interface ResolvedSize {
 export interface SizeRequest {
   readonly natural: ImageDimensions | undefined;
   readonly maxWidthPx: number;
+  readonly widthPx?: number | undefined;
 }
 
 export const sizeFor = (request: SizeRequest): ResolvedSize => {
@@ -192,8 +193,8 @@ export const sizeFor = (request: SizeRequest): ResolvedSize => {
     widthPx: DEFAULT_IMAGE_WIDTH_PX,
     heightPx: DEFAULT_IMAGE_HEIGHT_PX,
   };
-  const limit = request.maxWidthPx;
-  if (limit <= 0 || natural.widthPx <= limit) {
+  const limit = request.widthPx ?? request.maxWidthPx;
+  if (limit <= 0 || (request.widthPx === undefined && natural.widthPx <= limit)) {
     return { cx: natural.widthPx * EMU_PER_PIXEL, cy: natural.heightPx * EMU_PER_PIXEL };
   }
   const scale = limit / natural.widthPx;
