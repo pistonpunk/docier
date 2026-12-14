@@ -160,6 +160,18 @@ describe('vertical merges', () => {
     ).toHaveLength(1);
   });
 
+  it('gives a row the height of a merge that has nothing below it', async () => {
+    const result = await layoutOf(
+      bodyOf(
+        table(FRAME, grid([500, 500]), [
+          row('', [cell('', para('aa')), cell('', para('aa'))]),
+          row('', [cell('<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>', para('aa') + para('aa') + para('aa'))]),
+        ]),
+      ),
+    );
+    expect(rowAt(result, 0, 1)?.box.height).toBe(3 * LINE + BORDER_WIDTH_MP);
+  });
+
   it('clips a merged region that runs past the page bottom', async () => {
     const result = await layoutOf(
       bodyOf(

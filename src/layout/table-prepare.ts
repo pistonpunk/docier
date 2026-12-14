@@ -607,13 +607,17 @@ const prepareRows = (
     built.push(cells);
   }
 
+  const spans = regionSpans(context, table, built).filter((span) => span.rowEnd > span.rowStart);
+  const opensRegion = (rowIndex: number, cell: PreparedCell): boolean =>
+    spans.some((span) => span.rowStart === rowIndex && span.column === cell.gridStart);
+
   const heights: number[] = [];
   for (let rowIndex = 0; rowIndex < table.rows.length; rowIndex += 1) {
     const row = table.rows[rowIndex];
     const cells = built[rowIndex] ?? [];
     let content = 0;
     for (const cell of cells) {
-      if (cell.merge !== 'none') continue;
+      if (cell.merge === 'continue' || opensRegion(rowIndex, cell)) continue;
       content = Math.max(content, cell.outerHeight);
     }
     let height = content;
@@ -624,8 +628,7 @@ const prepareRows = (
   }
 
   const regionOf = new Map<string, RegionSpan>();
-  for (const span of regionSpans(context, table, built)) {
-    if (span.rowEnd <= span.rowStart) continue;
+  for (const span of spans) {
     const restart = (built[span.rowStart] ?? []).find((cell) => cell.gridStart === span.column);
     if (restart === undefined) continue;
     let total = 0;
