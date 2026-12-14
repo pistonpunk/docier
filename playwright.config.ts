@@ -16,8 +16,12 @@ export default defineConfig({
     permissions: ['clipboard-read', 'clipboard-write'],
     actionTimeout: 6_000,
   },
+  projects: [
+    { name: 'editor', testIgnore: 'speed.spec.ts' },
+    { name: 'speed', testMatch: 'speed.spec.ts', dependencies: ['editor'] },
+  ],
   webServer: {
-    command: `npx vite --port ${String(PORT)} --strictPort`,
+    command: `npm run dev -- --port ${String(PORT)} --strictPort`,
     cwd: 'example',
     port: PORT,
     reuseExistingServer: true,

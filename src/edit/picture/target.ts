@@ -107,13 +107,20 @@ export const blockAt = (session: EditSession, pos: DocPos): Holder | undefined =
 
 const REGION_ROOM_TWIPS = 1417;
 
+const indentsAt = (session: EditSession, pos: DocPos): number => {
+  const slot = session.slotOf(pos);
+  if (slot === undefined) return 0;
+  const resolved = session.model.resolveParagraphProperties(paragraphOf(session.model, slot.element));
+  return Math.max(0, resolved.indentStart ?? 0) + Math.max(0, resolved.indentEnd ?? 0);
+};
+
 export const roomAt = (session: EditSession, pos: DocPos): TwipSize => {
   const holder = blockAt(session, pos);
   const page = holder?.page ?? session.layout.pages[0];
   const box = holder?.block.box ?? page?.contentBox;
   if (page === undefined || box === undefined) return { widthTwips: 9000, heightTwips: 12000 };
   return {
-    widthTwips: Math.max(200, mpToTwip(box.width)),
+    widthTwips: Math.max(200, mpToTwip(box.width) - indentsAt(session, pos)),
     heightTwips:
       holder?.region === true
         ? REGION_ROOM_TWIPS

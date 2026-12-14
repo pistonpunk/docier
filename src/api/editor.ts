@@ -519,9 +519,10 @@ export const createEditor = (
 
   let paintedWith = '';
 
-  const paint = (fresh = false): void => {
+  const paint = (fresh = false, caretActed = false): void => {
     const active = session;
     if (active === undefined) return;
+    const follow = caretActed || (input?.caretInView ?? false);
     const previous = renderedDocument;
     const provider = options.render?.imageProvider ?? defaultImageProvider;
     const ariaLabel = options.render?.ariaLabel ?? settings.ui.ariaLabel ?? settings.document.docId;
@@ -539,7 +540,8 @@ export const createEditor = (
       paintedWith = signature;
       previous?.destroy();
     }
-    input?.reveal();
+    if (follow) input?.reveal();
+    else input?.refresh();
   };
 
   const packageImages = createPackageImageProvider({
@@ -1053,7 +1055,7 @@ export const createEditor = (
         });
       }
       if (changed) {
-        paint();
+        paint(false, selectionMoved || /\.(edit|history)\./.test(info.commandId));
         bus.bus.emit('docier:render:layoutend', {
           ...envelope(),
           transactionId: active.id,
@@ -1557,9 +1559,11 @@ export const createEditor = (
       return applied.applyReport;
     },
     setZoom: (value) => {
+      const follow = input?.caretInView ?? false;
       zoom = value;
       renderedDocument?.setZoom(value);
-      input?.reveal();
+      if (follow) input?.reveal();
+      else input?.refresh();
     },
     setViewMode: (value) => {
       if (viewMode === value) return;

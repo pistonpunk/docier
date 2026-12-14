@@ -1,46 +1,6 @@
-import { deflateSync } from 'node:zlib';
-
 import { expect, paragraph, test } from './editor.js';
 import type { Editor } from './editor.js';
-
-const crcTable = Array.from({ length: 256 }, (_, value) => {
-  let crc = value;
-  for (let bit = 0; bit < 8; bit += 1) crc = (crc & 1) === 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
-  return crc >>> 0;
-});
-
-const chunk = (name: string, data: Buffer): Buffer => {
-  const body = Buffer.concat([Buffer.from(name, 'latin1'), data]);
-  let crc = 0xffffffff;
-  for (const byte of body) crc = (crcTable[(crc ^ byte) & 255] ?? 0) ^ (crc >>> 8);
-  const out = Buffer.alloc(body.length + 8);
-  out.writeUInt32BE(data.length, 0);
-  body.copy(out, 4);
-  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, body.length + 4);
-  return out;
-};
-
-const png = (width: number, height: number): Buffer => {
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(width, 0);
-  head.writeUInt32BE(height, 4);
-  head.set([8, 2, 0, 0, 0], 8);
-  const line = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 120)]);
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', head),
-    chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => line)))),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-};
-
-const insert = async (editor: Editor, width = 300, height = 200): Promise<void> => {
-  const choosing = editor.page.waitForEvent('filechooser');
-  await editor.tool('Insert image').click();
-  await (await choosing).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png(width, height) });
-  await expect.poll(() => editor.look('picture.widthTwips')).toBeTruthy();
-  await editor.settle();
-};
+import { insertPicture as insert, png } from './picture.js';
 
 const frame = async (editor: Editor): Promise<{ x: number; y: number; width: number; height: number }> => {
   const box = await editor.page.locator('.docier-object-frame').boundingBox();
@@ -122,4 +82,18 @@ test('M5 W12 exact size, description, replace, original size, delete', async ({ 
   await editor.alive();
   await editor.press('Control+z');
   await expect(editor.page.locator('.docier-pages img')).toHaveCount(1);
+});
+
+test('M1 M4 a picture in a list stays inside the margins', async ({ editor }) => {
+  await editor.open(paragraph('intro', '<w:ind w:left="1440" w:right="720"/>'));
+  await editor.click('intro', 'end');
+  await insert(editor, 900, 500);
+  const width = await editor.look<number>('picture.widthTwips');
+  expect(width).toBeGreaterThan(6800);
+  expect(width).toBeLessThanOrEqual(9026 - 2160);
+  await editor.menu('File', 'Page setup');
+  await editor.field('Paper size').click();
+  await editor.page.locator('.dx-option', { hasText: 'A5' }).click();
+  await editor.finish('Done');
+  expect(await editor.look<number>('picture.widthTwips')).toBeLessThanOrEqual(8391 - 2880 - 2160);
 });

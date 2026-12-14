@@ -97,6 +97,14 @@ export const setDrawingId = (drawing: XmlElement, id: number): void => {
   if (properties !== undefined) setAttribute(properties, 'id', String(id));
 };
 
+export const extentOf = (drawing: XmlElement): { readonly cx: number; readonly cy: number } | undefined => {
+  const holder = holderOf(drawing);
+  const extent = holder === undefined ? undefined : wpChild(holder, 'extent');
+  if (extent === undefined) return undefined;
+  const [cx, cy] = ['cx', 'cy'].map((name) => Number(getAttributeValue(extent, '', name)));
+  return cx !== undefined && cy !== undefined && cx > 0 && cy > 0 ? { cx, cy } : undefined;
+};
+
 export const setExtent = (drawing: XmlElement, cx: number, cy: number): void => {
   const holder = holderOf(drawing);
   const extent = holder === undefined ? undefined : wpChild(holder, 'extent');

@@ -1,4 +1,5 @@
-import { LONG, expect, paragraph, test } from './editor.js';
+import { LONG, expect, paragraph, table, test } from './editor.js';
+import { insertPicture } from './picture.js';
 
 test('G1 G2 G3 W3 W7 page setup previews, cancels and applies', async ({ editor }) => {
   await editor.open(paragraph(LONG));
@@ -166,4 +167,66 @@ test('H6 H7 W15 page numbers and unlinked sections', async ({ editor }) => {
   const last = await editor.page.locator('[data-docier-page]').last().innerText();
   expect(last).toContain('Own footer');
   expect(await editor.page.locator('[data-docier-page="0"]').innerText()).not.toContain('Own footer');
+});
+
+test('G1 G3 B9 M4 tables and pictures follow the paper, the margins and the columns', async ({ editor }) => {
+  const nested = table([['inner', 'cell']], 1200).replace('</w:tbl>', `</w:tbl>${paragraph('tail')}`);
+  await editor.open(
+    paragraph('Top') +
+      table([['left', 'middle', 'right'], ['a', 'b', 'c']], 3008) +
+      paragraph('Between') +
+      table([['small', 'one']], 1000) +
+      paragraph('Again') +
+      table([['holder', 'other']], 4513).replace(paragraph('holder'), paragraph('holder') + nested) +
+      paragraph('Picture here'),
+  );
+  await editor.click('Picture here', 'end');
+  await insertPicture(editor, 900, 300);
+  await editor.settle(300);
+  const boxes = (): Promise<{ sheet: number; tables: number[]; picture: number }> =>
+    editor.page.evaluate(() => {
+      interface Wide {
+        readonly width: number;
+      }
+      const pages = window.docierDemo.handle.layout.pages as unknown as readonly {
+        readonly contentBox: Wide;
+        readonly tables: readonly { readonly box: Wide }[];
+      }[];
+      const content = pages[0]?.contentBox;
+      const picture = document.querySelector<HTMLElement>('.docier-editor img')?.getBoundingClientRect().width ?? 0;
+      return {
+        sheet: content?.width ?? 0,
+        tables: pages.flatMap((page) => page.tables.map((entry) => entry.box.width)),
+        picture,
+      };
+    });
+  const before = await boxes();
+  expect(before.tables).toHaveLength(4);
+  expect(before.picture).toBeGreaterThan(590);
+  const paper = async (name: string): Promise<void> => {
+    await editor.field('Paper size').click();
+    await editor.page.locator('.dx-option', { hasText: name }).click();
+    await editor.settle(250);
+  };
+  await editor.menu('File', 'Page setup');
+  await paper('A5');
+  const small = await boxes();
+  const share = small.sheet / before.sheet;
+  expect(share).toBeLessThan(0.7);
+  expect(small.tables[0] ?? 0).toBeLessThanOrEqual(small.sheet + 1000);
+  expect((small.tables[0] ?? 0) / small.sheet).toBeGreaterThan(0.98);
+  expect(small.tables).toContain(before.tables[1]);
+  for (const width of small.tables) expect(width).toBeLessThanOrEqual(small.sheet + 1000);
+  expect(small.picture / before.picture).toBeCloseTo(share, 1);
+  await paper('A4');
+  expect(await boxes()).toEqual(before);
+  await paper('A5');
+  await editor.finish('Done');
+  expect(await boxes()).toEqual(small);
+  await editor.press('Control+z');
+  expect(await boxes()).toEqual(before);
+  await editor.press('Control+y');
+  expect(await boxes()).toEqual(small);
+  await editor.reopen();
+  expect(await boxes()).toEqual(small);
 });

@@ -4,6 +4,7 @@ import { setWAttr } from '../../model/index.js';
 import { docPos } from '../../layout/index.js';
 import type { EighthPoint } from '../../units/index.js';
 import { twip } from '../../units/index.js';
+import { refitting } from '../page/refit.js';
 import { MAX_PAGE_TWIPS, minContentOf, MIN_PAGE_TWIPS, PAPER_SIZES } from '../page/paper.js';
 import { sectionsOf } from '../page/section-model.js';
 import type { PageScope } from '../page/sections.js';
@@ -192,7 +193,7 @@ const setupSpec = <A extends Scoped>(
   reason: () => needs,
   run: (host, args) => {
     const setup = toSetup(args);
-    return applyTo(host, args.scope, (section) => writeSetup(section, setup));
+    return refitting(host, () => applyTo(host, args.scope, (section) => writeSetup(section, setup)));
   },
 });
 
@@ -228,15 +229,17 @@ const columnsSpec: AreaSpec<ColumnArgs> = {
   enabledIn: (_host, args) => args?.count !== undefined,
   reason: () => 'This control needs a column count',
   run: (host, args) =>
-    applyTo(host, args.scope, (section) => {
-      const count = clamp(args.count ?? 1, 1, 12);
-      const space = Math.max(0, Math.round(args.spaceTwips ?? section.columnSpacing));
-      const gap = space > 0 ? space : DEFAULT_COLUMN_GAP;
-      if (section.columnCount === count && section.columnSpacing === gap) return false;
-      section.columnCount = count;
-      section.columnSpacing = twip(gap);
-      return true;
-    }),
+    refitting(host, () =>
+      applyTo(host, args.scope, (section) => {
+        const count = clamp(args.count ?? 1, 1, 12);
+        const space = Math.max(0, Math.round(args.spaceTwips ?? section.columnSpacing));
+        const gap = space > 0 ? space : DEFAULT_COLUMN_GAP;
+        if (section.columnCount === count && section.columnSpacing === gap) return false;
+        section.columnCount = count;
+        section.columnSpacing = twip(gap);
+        return true;
+      }),
+    ),
 };
 
 const BREAKS: readonly SectionBreakType[] = ['nextPage', 'continuous', 'evenPage', 'oddPage'];

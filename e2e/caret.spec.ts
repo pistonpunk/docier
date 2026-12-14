@@ -116,6 +116,35 @@ test('C11 no scroll jump when the caret is already visible', async ({ editor }) 
   expect(caret.y + caret.height).toBeLessThan(870);
 });
 
+test('C11 the view stays put when something away from the caret changes', async ({ editor }) => {
+  await editor.open(table([['a1', 'b1'], ['a2', 'b2']]) + Array.from({ length: 70 }, (_, at) => paragraph(`line ${String(at)}`)).join(''));
+  const pane = editor.page.locator('.docier-editor');
+  const top = (): Promise<number> => pane.evaluate((node) => node.scrollTop);
+  const away = async (): Promise<void> => {
+    await editor.press('Control+End');
+    expect(await top()).toBeGreaterThan(500);
+    await pane.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await editor.settle(120);
+  };
+  await away();
+  const cell = await editor.spot('b1');
+  await editor.drag({ x: cell.x - 7, y: cell.y + 8 }, { x: cell.x + 43, y: cell.y + 8 }, async () => {
+    expect(await top()).toBe(0);
+  });
+  expect((await editor.spot('b1')).x).toBeGreaterThan(cell.x + 40);
+  expect(await top()).toBe(0);
+  await editor.tool('Bold').click();
+  await editor.settle();
+  expect(await top()).toBe(0);
+  await editor.type('typed');
+  expect(await top()).toBeGreaterThan(500);
+  await away();
+  await editor.press('Control+z');
+  expect(await top()).toBeGreaterThan(500);
+});
+
 test('C12 C13 arrows walk through tables and wrapped lines and keep the column', async ({ editor }) => {
   await editor.open(paragraph('before the table here') + table([['one', 'two'], ['three', 'four']]) + paragraph('after the table here'));
   await editor.click('before the', 'end');

@@ -69,6 +69,7 @@ export interface InputHost {
 export interface InputHandle {
   refresh(): void;
   reveal(): void;
+  readonly caretInView: boolean;
   show(pos: DocPos): void;
   boxesOf(range: DocRange): readonly DOMRect[];
   focus(): void;
@@ -1408,6 +1409,12 @@ export const attachInput = (host: InputHost): InputHandle => {
     reveal: () => {
       refresh();
       scrollToFocus();
+    },
+    get caretInView(): boolean {
+      const pane = scroller()?.getBoundingClientRect();
+      if (pane === undefined || host.root.hasAttribute('data-docier-dragging')) return false;
+      const { top, bottom } = field.getBoundingClientRect();
+      return bottom > pane.top && top < pane.bottom;
     },
     boxesOf: (range) => {
       const session = host.session;
