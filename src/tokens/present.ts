@@ -84,6 +84,7 @@ interface PlainDate {
 }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/;
+const BARE_ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_DATE = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/;
 
 export const readDate = (text: string): PlainDate | undefined => {
@@ -167,8 +168,8 @@ export const presentText = (
 ): string => {
   let out = text;
   const trimmed = text.trim();
-  const date = format.date === undefined ? undefined : readDate(trimmed);
-  if (format.date !== undefined && date !== undefined) out = dateText(date, format.date, locale);
+  const date = format.date === undefined && !BARE_ISO_DATE.test(trimmed) ? undefined : readDate(trimmed);
+  if (date !== undefined) out = dateText(date, format.date ?? 'short', locale);
   const digits = format.number === undefined ? undefined : readNumber(trimmed);
   if (format.number !== undefined && digits !== undefined) {
     out = numberText(digits, format.number, locale);

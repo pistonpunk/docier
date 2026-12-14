@@ -316,6 +316,8 @@ textarea.dx-input{height:auto;min-height:64px;padding:6px 8px;resize:vertical}
 @media (max-width:720px){
   .dx-side{position:absolute;inset:0 0 0 auto;width:min(320px,100%);z-index:7;box-shadow:var(--dx-shadow)}
   .dx-side-left{inset:0 auto 0 0}
+  .dx-middle{flex-direction:column}
+  .dx-side-right{position:static;width:auto;flex:0 0 58%;border-left:0;border-top:1px solid var(--dx-line)}
   .dx-root[data-ruler] .dx-center{grid-template:0 1fr/0 1fr}
   .dx-toolbar .dx-accent .dx-button-text{display:none}
   .dx-font-select{width:104px}.dx-style-select{width:96px}

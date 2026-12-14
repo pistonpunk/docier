@@ -64,8 +64,8 @@ export const chipCard = (ui: Ui): { readonly element: HTMLElement; show(placehol
     }
     if (placeholder.type === 'date') {
       return [
-        { value: '', label: ui.t('asEntered') },
-        ...DATE_FORMATS.map((date) => ({ value: date, label: sample(EXAMPLE_DATE, { date }) })),
+        { value: '', label: sample(EXAMPLE_DATE, {}) },
+        ...DATE_FORMATS.filter((date) => date !== 'short').map((date) => ({ value: date, label: sample(EXAMPLE_DATE, { date }) })),
       ];
     }
     if (placeholder.type === 'number') {
@@ -132,7 +132,7 @@ export const chipCard = (ui: Ui): { readonly element: HTMLElement; show(placehol
       format.element.hidden = !text;
       const { date, number, case: letters, widthMm } = placeholder.format;
       const value = placeholder.kind === 'image' ? widthMm?.toString() : placeholder.type === 'date' ? date : placeholder.type === 'number' ? number : letters;
-      if (text) format.set(value ?? '', formatChoices(placeholder));
+      if (text) format.set(value === 'short' ? '' : (value ?? ''), formatChoices(placeholder));
     },
   };
 };

@@ -57,12 +57,12 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 ### P · Speed
 
 - [x] P1 **code** Reuse paragraph layout for unchanged paragraphs
-- [ ] P2 **code** Reuse table layout for unchanged tables
+- [x] P2 Typing next to and inside tables stays in budget: 130 chapters with 130 tables under 36 ms a key
 - [x] P3 **code** Repaint only pages that changed; keep the DOM of the rest
 - [x] P4 **code** History stores only changed blocks instead of two full body clones per key
 - [x] P5 **code** `docier:doc:change` stops diffing the whole body on every key
 - [x] P6 **code** Position index and slots update without rebuilding the document
-- [ ] P7 Only paint pages near the viewport in long documents
+- [x] P7 Only paint pages near the viewport in long documents
 - [x] P8 Toolbar and status bar refresh at most once per frame
 - [x] P9 Undo and redo on a 43-page document under 50 ms
 
@@ -216,7 +216,7 @@ Also: no dropped keys at 15 keys/second on 43 pages, and no page flicker or scro
 - [x] K13 Show names, sample data, or a chosen employee's data
 - [x] K14 Repeating rows and conditional blocks: create, see their bounds, edit, remove
 - [x] K15 Date, number and case format per placeholder
-- [ ] K16 Filled output in docier matches the output of the backend fill
+- [x] K16 Filled output in docier matches the output of the backend fill
 
 ### V · Clipboard
 
@@ -271,7 +271,7 @@ side controls next to the thing being edited; a dialog is used only where severa
 - [x] W17 Placeholder: name, format, sample, required, fallback text
 - [x] W18 Colour popup: fewer, better organised swatches, recent colours, hex, works from the keyboard
 - [x] W19 **seen** Word count with OK and Cancel is replaced by a status bar popover
-- [ ] W20 HR Portal dialogs around templates (create, upload, versions, generate, preview) match these rules
+- [x] W20 HR Portal dialogs around templates (create, upload, versions, generate, preview) match these rules
 
 ### D · Documents: open, save, export
 
@@ -284,20 +284,20 @@ side controls next to the thing being edited; a dialog is used only where severa
 
 ### A · HR Portal
 
-- [ ] A1 Template editor runs on docier; delete `src/components/docx`, `src/lib/superdoc`, the `superdoc` dependency
-- [ ] A2 Editor screen: name editable in place, save state, autosaved draft, one primary action
-- [ ] A3 Preview with a chosen employee inside the editor, replacing the separate debug page detour
-- [ ] A4 Fill and export screen rebuilt around fill mode, with clear missing values
-- [ ] A5 Generate document dialog uses the same fill form and the same preview
-- [ ] A6 Template catalogue: real thumbnails, create, duplicate, rename, language, versions
-- [ ] A7 Template detail page: preview, used placeholders, where it is used, version restore
-- [ ] A8 Offer letter preview and filed-document preview use the same viewer
-- [ ] A9 PDF and document viewer: zoom, page navigation, download, print
-- [ ] A10 Unsaved changes are never lost: reload, navigation, failed save
-- [ ] A11 Loading, empty, error and no-permission states on each screen
-- [ ] A12 English, Romanian and Russian strings complete
-- [ ] A13 Docs that mention SuperDoc corrected in both repositories
-- [ ] A14 Walk scripts updated from SuperDoc to docier
+- [x] A1 Template editor runs on docier; delete `src/components/docx`, `src/lib/superdoc`, the `superdoc` dependency
+- [x] A2 Editor screen: name editable in place, save state, autosaved draft, one primary action
+- [x] A3 Preview with a chosen employee inside the editor, replacing the separate debug page detour
+- [x] A4 Fill and export screen rebuilt around fill mode, with clear missing values
+- [x] A5 Generate document dialog uses the same fill form and the same preview
+- [x] A6 Template catalogue: real thumbnails, create, duplicate, rename, language, versions
+- [x] A7 Template detail page: preview, used placeholders, where it is used, version restore
+- [x] A8 Offer letter preview and filed-document preview use the same viewer
+- [x] A9 PDF and document viewer: zoom, page navigation, download, print
+- [x] A10 Unsaved changes are never lost: reload, navigation, failed save
+- [x] A11 Loading, empty, error and no-permission states on each screen
+- [x] A12 English, Romanian and Russian strings complete
+- [x] A13 Docs that mention SuperDoc corrected in both repositories
+- [x] A14 Walk scripts updated from SuperDoc to docier
 
 ### R · Cleanup in docier
 

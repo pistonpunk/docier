@@ -55,6 +55,7 @@ export interface InterfaceHandle {
   openPageSetup(): void;
   setZoom(zoom: number): void;
   fitWidth(): void;
+  setTheme(theme: 'light' | 'dark' | 'auto'): void;
   dispose(): void;
 }
 
@@ -255,6 +256,9 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
     openPageSetup: () => openPageSetup(ui),
     setZoom: (zoom) => view.setZoom(zoom),
     fitWidth: () => view.fit(),
+    setTheme: (theme) => {
+      root.dataset['theme'] = theme;
+    },
     dispose: () => {
       if (disposed) return;
       closePanel();

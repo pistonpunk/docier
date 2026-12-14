@@ -159,6 +159,7 @@ editor.placeholders.update({ catalogue })
 People insert placeholders by typing `{{` or `/`, or from the side panel. Each one can have a format, which
 is saved in its tag after a `|`: dates (`short`, `long`, `month`, `year`, `iso`), numbers (`number`,
 `number2`, `plain`), letter case (`upper`, `lower`, `title`, `sentence`) and picture width (`w40` is 40 mm).
+A date given as `2026-03-08` is written `08.03.2026` unless the placeholder asks for another format.
 
 `editor.placeholders.update({ mode, data })` chooses what the page shows: `names`, `samples`, or `data`.
 
