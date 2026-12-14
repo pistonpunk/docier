@@ -365,3 +365,8 @@ uncommitted change that builds only from git tags, so check which trigger dev us
   its 16 ms target and is left there: it still keeps up with typing. P2 and P7 stay open for the same reason.
 - One command, one shortcut table and one helper per job. 170 unused exports and 13 settings that did nothing are gone.
 - Image placeholders have a width (`|w40`), saved like date and number formats.
+- 2026-12-14 · A whole contract written by hand with every frame watched (`e2e/session.spec.ts`) found and fixed: the
+  page jumping back to the caret while a column border was dragged, tables and pictures hanging off the sheet after a
+  paper change, and pictures in indented paragraphs passing the margin (2.0.1).
+- 2026-12-14 · Typing compares the document twice per key instead of five times. About 19 ms on 92 pages and 10 ms on
+  43 when run alone (was 24 and 12). The 16 ms target for 98 pages is still missed; every other size meets its target.

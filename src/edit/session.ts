@@ -134,6 +134,7 @@ export interface EditSession {
   spansContainers(range: DocRange): boolean;
   crossing(range: DocRange): Crossing;
   relayout(): LayoutResult;
+  withoutEdits<T>(read: () => T): T;
   markChanged(): void;
   touched(story: StoryId): void;
   insertText(range: DocRange, text: string, patch?: RunFormatPatch): boolean;
@@ -695,12 +696,27 @@ export const createEditSession = (
     markChanged();
   };
 
-  const relayout = (): LayoutResult => {
-    result = layoutDocument(model, layoutOptions, cache);
-    index = buildPositionIndex(result);
-    markChanged();
-    return result;
+  const markRewritten = (slot: ParagraphSlot): void => {
+    const known = cachedSlots;
+    markMutated(slot.story);
+    if (known?.[slot.index] !== slot) return;
+    const span = { ...slot.span, text: textOfElement(slot.element) };
+    const paragraphs = [...index.paragraphs];
+    paragraphs[span.index] = span;
+    index = withParagraphs(index, paragraphs);
+    const next = [...known];
+    next[slot.index] = { ...slot, span };
+    cachedSlots = next;
   };
+
+  const relayout = (): LayoutResult =>
+    shadows.withoutEdits(() => {
+      result = layoutDocument(model, layoutOptions, cache);
+      index = buildPositionIndex(result);
+      markChanged();
+      slots();
+      return result;
+    });
 
   const session: EditSession = {
     model,
@@ -754,6 +770,7 @@ export const createEditSession = (
       };
     },
     relayout,
+    withoutEdits: (read) => shadows.withoutEdits(read),
     markChanged,
     touched: markMutated,
     get layoutOptions(): LayoutOptions {
@@ -771,7 +788,7 @@ export const createEditSession = (
         text,
         patch,
       );
-      if (changed) markMutated(target.slot.story);
+      if (changed) markRewritten(target.slot);
       return changed;
     },
     insertBreak: (range, kind = 'line') => {

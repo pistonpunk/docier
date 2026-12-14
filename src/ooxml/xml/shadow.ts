@@ -58,8 +58,22 @@ export class ShadowStore {
   private readonly shadows = new WeakMap<XmlElement, Shadow>();
   private readonly issued = new WeakMap<XmlElement, number>();
 
+  private compared: Set<XmlElement> | undefined;
+
+  withoutEdits<T>(read: () => T): T {
+    const outer = this.compared;
+    this.compared = outer ?? new Set();
+    try {
+      return read();
+    } finally {
+      this.compared = outer;
+    }
+  }
+
   of(live: XmlElement): Shadow {
     const known = this.shadows.get(live);
+    if (known !== undefined && this.compared?.has(live) === true) return known;
+    this.compared?.add(live);
     if (known !== undefined && sameNode(known.node, live)) return known;
     const created: Shadow = { node: cloneNode(live) as XmlElement, id: nextShadowId() };
     this.shadows.set(live, created);

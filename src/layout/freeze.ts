@@ -18,11 +18,16 @@ export const deepFreeze = <T>(value: T): T => {
     for (const entry of value.values()) deepFreeze(entry);
     return value;
   }
-  const skipped = deferred.get(value);
   Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (const entry of value) if (isFreezable(entry)) deepFreeze(entry);
+    return value;
+  }
+  const skipped = deferred.get(value);
   for (const key of Object.keys(value)) {
     if (skipped?.has(key) === true) continue;
-    deepFreeze((value as Record<string, unknown>)[key]);
+    const entry = (value as Record<string, unknown>)[key];
+    if (isFreezable(entry)) deepFreeze(entry);
   }
   return value;
 };

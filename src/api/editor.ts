@@ -847,11 +847,11 @@ export const createEditor = (
     active: TransactionState,
     info: CommitInfo,
     selectionAfter: EditSelection,
+    after: EditSnapshot | undefined,
   ): void => {
     const activeSession = session;
     const before = active.historyBefore;
-    if (activeSession === undefined || before === undefined) return;
-    const after = activeSession.snapshot();
+    if (activeSession === undefined || before === undefined || after === undefined) return;
     const afterSnapshot = snapshotOf(selectionAfter);
     const top = history.top();
     const continuous =
@@ -987,6 +987,7 @@ export const createEditor = (
         return { affectedRanges: [], invalidation: active.invalidation };
       }
       let layoutMs: number | undefined;
+      let after: EditSnapshot | undefined;
       if (changed) {
         bus.bus.emit('docier:render:layoutstart', {
           ...envelope(),
@@ -994,8 +995,11 @@ export const createEditor = (
           invalidation: active.invalidation,
         });
         const layoutStarted = performance.now();
-        relayout();
-        layoutMs = performance.now() - layoutStarted;
+        after = activeSession.withoutEdits(() => {
+          relayout();
+          layoutMs = performance.now() - layoutStarted;
+          return active.historyBefore === undefined ? undefined : activeSession.snapshot();
+        });
         revision += 1;
       }
       let resolved: EditSelection | undefined = undefined;
@@ -1020,7 +1024,7 @@ export const createEditor = (
       if (changed) {
         let patches: readonly DocChangePatch[] | undefined;
         const bodyBefore = active.historyBefore?.body ?? [];
-        const bodyAfter = active.historyBefore === undefined ? [] : activeSession.snapshot().body;
+        const bodyAfter = after?.body ?? [];
         const liveAfter = bodyChildren(activeSession.model);
         const changedNodes = (): readonly DocChangePatch[] => {
           patches ??= diffBody(activeSession.model, bodyBefore, bodyAfter, liveAfter);
@@ -1035,7 +1039,7 @@ export const createEditor = (
           },
           invalidation: active.invalidation,
         });
-        if (info.undoable && !suppressed) pushHistory(active, info, selection);
+        if (info.undoable && !suppressed) pushHistory(active, info, selection, after);
         bus.bus.emit('docier:history:change', {
           ...envelope(),
           transactionId: active.id,
