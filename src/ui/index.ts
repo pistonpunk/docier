@@ -24,7 +24,7 @@ import type { UiKey } from './keys.js';
 import { uiKeyFor } from './keys.js';
 import { createTableGrips } from './table-grips.js';
 import { attachTooltips } from './tooltip.js';
-import { setDecimalSeparator } from './units.js';
+import { setDecimalSeparator, setUnitLanguage } from './units.js';
 import type { LengthUnit } from './units.js';
 import { createView } from './view.js';
 
@@ -82,6 +82,7 @@ export const mountInterface = (handle: EditorHandle, options: InterfaceOptions =
   const editing = mode === 'document' || mode === 'template';
   const language = languageOf(options.language);
   setDecimalSeparator(language === 'en' ? '.' : ',');
+  setUnitLanguage(language);
   if (options.styles !== 'none') injectStyles(document);
 
   const { root: page } = handle;

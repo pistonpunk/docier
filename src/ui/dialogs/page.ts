@@ -7,7 +7,7 @@ import { group, openPanel, row } from '../dialog.js';
 import { el } from '../dom.js';
 import type { StringKey } from '../strings.js';
 import type { LengthUnit } from '../units.js';
-import { lengthText } from '../units.js';
+import { lengthText, unitName } from '../units.js';
 
 const UNITS: readonly LengthUnit[] = ['cm', 'mm', 'in'];
 const SIDES = ['top', 'bottom', 'left', 'right'] as const;
@@ -57,7 +57,7 @@ export const openPageSetup = (ui: Ui): void => {
           ...PAPER_SIZES.map((entry) => ({
             value: entry.id,
             label: entry.name,
-            hint: `${lengthText(entry.width, unit).replace(/ \w+$/, '')} × ${lengthText(entry.height, unit)}`,
+            hint: `${lengthText(entry.width, unit).replace(/ \S+$/, '')} × ${lengthText(entry.height, unit)}`,
           })),
           { value: 'custom', label: ui.t('custom') },
         ],
@@ -150,7 +150,7 @@ export const openPageSetup = (ui: Ui): void => {
       const unitControl = segments({
         label: ui.t('unit'),
         value: unit,
-        choices: UNITS.map((value) => ({ value, label: value })),
+        choices: UNITS.map((value) => ({ value, label: unitName(value) })),
         change: (next) => {
           ui.unit = next;
           ui.refresh();
@@ -244,7 +244,7 @@ export const openPageLook = (ui: Ui): void => {
                 min: 0.25,
                 max: 12,
                 step: 0.25,
-                suffix: 'pt',
+                suffix: unitName('pt'),
                 change: (next) => {
                   points = next;
                   if (style !== 'none') border();

@@ -11,6 +11,7 @@ const NAMES: Readonly<Record<string, LengthUnit>> = {
   мм: 'mm',
   in: 'in',
   inch: 'in',
+  дюйм: 'in',
   '"': 'in',
   pt: 'pt',
   пт: 'pt',
@@ -29,6 +30,15 @@ export const readLength = (text: string, unit: LengthUnit): number | undefined =
 };
 
 let separator = '.';
+let russian = false;
+
+const RUSSIAN: Readonly<Record<LengthUnit, string>> = { cm: 'см', mm: 'мм', in: 'дюйм', pt: 'пт' };
+
+export const unitName = (unit: LengthUnit): string => (russian ? RUSSIAN[unit] : unit);
+
+export const setUnitLanguage = (language: string): void => {
+  russian = language === 'ru';
+};
 
 export const setDecimalSeparator = (mark: '.' | ','): void => {
   separator = mark;
@@ -43,4 +53,4 @@ export const inUnit = (twips: number, unit: LengthUnit): number =>
 export const toTwips = (value: number, unit: LengthUnit): number => Math.round(value * TWIPS[unit]);
 
 export const lengthText = (twips: number, unit: LengthUnit): string =>
-  `${numberText(inUnit(twips, unit))} ${unit}`;
+  `${numberText(inUnit(twips, unit))} ${unitName(unit)}`;

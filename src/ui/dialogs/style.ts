@@ -3,6 +3,7 @@ import { colourField } from '../colour.js';
 import { checkbox, field, numberField, segments, select, textField } from '../controls.js';
 import { group, openPanel, row } from '../dialog.js';
 import { styleChoices, styleName } from '../styles-menu.js';
+import { unitName } from '../units.js';
 
 type Align = 'left' | 'center' | 'right' | 'both';
 
@@ -55,7 +56,7 @@ export const openStylePanel = (ui: Ui, styleId: string | undefined): void => {
             value: style[label === 'before' ? 'beforePoints' : 'afterPoints'],
             max: 1584,
             digits: 1,
-            suffix: 'pt',
+            suffix: unitName('pt'),
             change: (points) => paragraph({ [key]: Math.round(points * 20) }),
           }).element,
         );
@@ -85,7 +86,7 @@ export const openStylePanel = (ui: Ui, styleId: string | undefined): void => {
               max: 400,
               step: 0.5,
               digits: 1,
-              suffix: 'pt',
+              suffix: unitName('pt'),
               change: (points) => run({ sizeHalfPoints: Math.round(points * 2) }),
             }).element,
           ),

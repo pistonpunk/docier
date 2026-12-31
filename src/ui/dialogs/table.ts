@@ -6,6 +6,7 @@ import { group, openPanel, row } from '../dialog.js';
 import { el } from '../dom.js';
 import type { StringKey } from '../strings.js';
 import { lineStyles } from './page.js';
+import { unitName } from '../units.js';
 
 const MAX_TWIPS = 31680;
 
@@ -289,7 +290,7 @@ export const openTableBorders = (ui: Ui): void => {
               min: 0.25,
               max: 12,
               step: 0.25,
-              suffix: 'pt',
+              suffix: unitName('pt'),
               change: (next) => {
                 points = next;
                 redraw();

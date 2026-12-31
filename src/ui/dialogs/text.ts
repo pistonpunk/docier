@@ -4,6 +4,7 @@ import { checkbox, field, numberField, segments, select } from '../controls.js';
 import { openPanel, row } from '../dialog.js';
 import { el } from '../dom.js';
 import type { StringKey } from '../strings.js';
+import { unitName } from '../units.js';
 
 type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'allCaps' | 'smallCaps';
 
@@ -44,7 +45,7 @@ export const openTextPanel = (ui: Ui): void => {
               max: 400,
               step: 0.5,
               digits: 1,
-              suffix: 'pt',
+              suffix: unitName('pt'),
               change: (points) => run({ sizeHalfPoints: Math.round(points * 2) }),
             }).element,
           ),
@@ -99,7 +100,7 @@ export const openTextPanel = (ui: Ui): void => {
               min: -10,
               max: 50,
               step: 0.1,
-              suffix: 'pt',
+              suffix: unitName('pt'),
               change: (points) => run({ letterSpacingTwips: Math.round(points * 20) }),
             }).element,
           ),

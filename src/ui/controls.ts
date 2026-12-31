@@ -6,7 +6,7 @@ import type { IconName } from './icons.js';
 import { icon } from './icons.js';
 import type { Layer } from './layers.js';
 import type { LengthUnit } from './units.js';
-import { UNIT_STEP, decimalOf, inUnit, numberText, readLength, toTwips } from './units.js';
+import { UNIT_STEP, decimalOf, inUnit, numberText, readLength, toTwips, unitName } from './units.js';
 
 export interface ButtonOptions {
   readonly icon?: IconName | undefined;
@@ -377,7 +377,7 @@ export const lengthField = (options: LengthOptions): LengthControl => {
     min: inUnit(min, unit),
     max: inUnit(max, unit),
     step: UNIT_STEP[unit],
-    suffix: unit,
+    suffix: unitName(unit),
     read: (text) => {
       const twips = readLength(text, unit);
       return twips === undefined ? undefined : inUnit(twips, unit);

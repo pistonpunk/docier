@@ -7,6 +7,7 @@ import type { IconName } from '../icons.js';
 import { icon } from '../icons.js';
 import type { StringKey } from '../strings.js';
 import { lineStyles } from './page.js';
+import { unitName } from '../units.js';
 
 type Alignment = 'left' | 'center' | 'right' | 'justify';
 
@@ -80,7 +81,7 @@ export const openParagraphPanel = (ui: Ui): void => {
             max: 1584,
             step: 1,
             digits: 1,
-            suffix: 'pt',
+            suffix: unitName('pt'),
             change: (points) => panel.apply(command, { points }),
           }).element,
         );
@@ -211,7 +212,7 @@ export const openParagraphBorders = (ui: Ui): void => {
               min: 0.25,
               max: 12,
               step: 0.25,
-              suffix: 'pt',
+              suffix: unitName('pt'),
               change: (next) => {
                 points = next;
                 redraw();
